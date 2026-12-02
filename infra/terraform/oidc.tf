@@ -1,5 +1,5 @@
 # =======================================
-# == GitHub OIDC Identity Provider ==
+# == GitHub OIDC Identity Provider     ==
 # =======================================
 
 data "aws_iam_openid_connect_provider" "github" {
@@ -10,7 +10,7 @@ data "aws_iam_openid_connect_provider" "github" {
 data "aws_caller_identity" "current" {}
 
 # ===================================
-# == GitHub Actions IAM Role ==
+# == GitHub Actions IAM Role       ==
 # ===================================
 resource "aws_iam_role" "github_actions" {
   name = "GitHub_Actions_Role"
@@ -38,7 +38,7 @@ resource "aws_iam_role" "github_actions" {
 }
 
 # ==========================================
-# == Deployment Permissions Policy ==
+# ==    Deployment Permissions Policy     ==
 # ==========================================
 resource "aws_iam_role_policy" "github_actions_policy" {
   name = "github-actions-deploy-policy"

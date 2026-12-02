@@ -115,7 +115,7 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 | Resource | Purpose | Configuration |
 |----------|---------|---------------|
 | `data.aws_iam_openid_connect_provider.github` | Lets GitHub Actions log in | Existing provider, looked up with a `data` source (not created here) |
-| `aws_iam_role.github_actions` | CI/CD deployment | Trust limited to this repository |
+| `aws_iam_role.github_actions` | CI/CD deployment | Trust limited to the main branch |
 | `aws_iam_role_policy.github_actions_policy` | Deployment permissions | ECR and Lambda only |
 | `aws_iam_role.lambda_execution_role` | Lambda runtime | CloudWatch, S3, DynamoDB |
 | `aws_iam_policy.lambda_app_permissions` | App permissions | Only the bucket and table above |
@@ -219,7 +219,7 @@ async def verify_api_key(x_api_key: str = Header(...)):
 | `lambda_app` | `s3:PutObject`, `s3:GetObject` | The CSV bucket only |
 | `lambda_app` | `dynamodb:PutItem`, `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Query` | The stats table only |
 
-The GitHub Actions role can push and pull images, create repositories named `boxdmetrics-api-*` in ECR, and update the code of this one Lambda function. It has no IAM permissions and can't delete resources.
+The GitHub Actions role can only be assumed by workflows running on `main`. It can push and pull images in this environment's ECR repository and update the code of this one Lambda function. It has no IAM permissions and can't create or delete resources.
 
 ### Other hardening
 

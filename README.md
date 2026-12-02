@@ -137,7 +137,7 @@ Docker Compose loads two dashboards:
 │  Mitigation: Pandas strict column validation, size limits (2MB max)         │
 │                                                                             │
 │  Threat: IAM Privilege Escalation                                           │
-│  Mitigation: Least-privilege roles, OIDC trust limited to this repository   │
+│  Mitigation: Least-privilege roles, OIDC trust limited to the main branch   │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -163,6 +163,7 @@ These are open, most of them found by a Semgrep scan:
 - GitHub Actions are referenced by tag (`@v4`), not by commit SHA.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
 - CI runs pip-audit with `--ignore-vuln CVE-2026-4539`.
+- Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
 - ECR tags are mutable and DynamoDB has no customer-managed KMS key (see the [Terraform README](infra/terraform/README.md#known-gaps)).
 
 ## Tests

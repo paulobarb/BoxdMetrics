@@ -1,16 +1,13 @@
 # =======================================
-# == GitHub OIDC Identity Provider     ==
+# == GitHub OIDC Identity Provider ==
 # =======================================
 
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
-# Get current AWS account ID for ARN construction
-data "aws_caller_identity" "current" {}
-
 # ===================================
-# == GitHub Actions IAM Role       ==
+# == GitHub Actions IAM Role ==
 # ===================================
 resource "aws_iam_role" "github_actions" {
   name = "GitHub_Actions_Role"
@@ -25,11 +22,9 @@ resource "aws_iam_role" "github_actions" {
         }
         Action = "sts:AssumeRoleWithWebIdentity"
         Condition = {
-          StringLike = {
-            "token.actions.githubusercontent.com:sub" : "repo:paulobarb/BoxdMetrics:*"
-          }
           StringEquals = {
-            "token.actions.githubusercontent.com:aud" : "sts.amazonaws.com"
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+            "token.actions.githubusercontent.com:sub" = "repo:paulobarb/BoxdMetrics:ref:refs/heads/main"
           }
         }
       }
@@ -38,7 +33,7 @@ resource "aws_iam_role" "github_actions" {
 }
 
 # ==========================================
-# ==    Deployment Permissions Policy     ==
+# == Deployment Permissions Policy ==
 # ==========================================
 resource "aws_iam_role_policy" "github_actions_policy" {
   name = "github-actions-deploy-policy"
@@ -48,7 +43,7 @@ resource "aws_iam_role_policy" "github_actions_policy" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid = "AllowECRAuth"
+        Sid    = "AllowECRAuth"
         Effect = "Allow"
         Action = [
           "ecr:GetAuthorizationToken"
@@ -56,7 +51,7 @@ resource "aws_iam_role_policy" "github_actions_policy" {
         Resource = "*"
       },
       {
-        Sid = "AllowECRUploadScoped"
+        Sid    = "AllowECRUploadScoped"
         Effect = "Allow"
         Action = [
           "ecr:BatchCheckLayerAvailability",
@@ -69,13 +64,12 @@ resource "aws_iam_role_policy" "github_actions_policy" {
           "ecr:InitiateLayerUpload",
           "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload",
-          "ecr:PutImage",
-          "ecr:CreateRepository"
+          "ecr:PutImage"
         ]
-        Resource = "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${var.project_name}-api-*"
+        Resource = aws_ecr_repository.api.arn
       },
       {
-        Sid = "AllowLambdaUpdate"
+        Sid    = "AllowLambdaUpdate"
         Effect = "Allow"
         Action = [
           "lambda:UpdateFunctionCode",

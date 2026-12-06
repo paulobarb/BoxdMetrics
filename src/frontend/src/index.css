@@ -1,68 +1,76 @@
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  --velvet: #2B0F14;
+  --surface: #3A1820;
+  --screen: #F5EDE1;
+  --brass: #E2B457;
+  --rose: #C7A5A9;
+  --line: #9A6A71;
+
+  --display: "Big Shoulders Display", "Arial Narrow", sans-serif;
+  --text: "Schibsted Grotesk", system-ui, sans-serif;
+
+  color-scheme: dark;
+  background-color: var(--velvet);
+  color: var(--screen);
+  font-family: var(--text);
+  font-size: 100%;
   line-height: 1.5;
-  font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-a:hover {
-  color: #535bf2;
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
   min-height: 100vh;
 }
 
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
+:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 3px;
 }
 
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
-  cursor: pointer;
-  transition: border-color 0.25s;
-}
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
+/* Film perforations down both edges, only where the page has empty margins.
+   They scroll with the content, like film running through a projector. */
+#root {
+  position: relative;
+  min-height: 100vh;
+}
+
+@media (min-width: 62rem) {
+  #root::before,
+  #root::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2.25rem;
+    background: #22090D url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 28'%3E%3Crect x='10' y='8' width='16' height='12' rx='3' fill='%233A1820'/%3E%3C/svg%3E") center top / 100% 1.75rem repeat-y;
+    pointer-events: none;
   }
-  a:hover {
-    color: #747bff;
+
+  #root::before {
+    left: 2rem;
   }
-  button {
-    background-color: #f9f9f9;
+
+  #root::after {
+    right: 2rem;
   }
 }

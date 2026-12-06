@@ -1,163 +1,236 @@
 .page {
-  max-width: 42rem;
+  max-width: 46rem;
   margin: 0 auto;
-  padding: clamp(2.5rem, 8vw, 6rem) 1.5rem 5rem;
-  font-size: 1.1875rem;
+  padding: clamp(2.5rem, 8vw, 5.5rem) 1.5rem 5rem;
+  font-size: 1.0625rem;
 }
 
 .page p {
-  margin: 0 0 1em;
-  max-width: 34em;
+  margin: 0;
 }
 
 /* Masthead: the title is set like a marquee letter board, tight and tall */
 .masthead h1 {
-  margin: 0 0 0.25em;
+  margin: 0 0 1rem;
   font-family: var(--display);
   font-weight: 800;
-  font-size: clamp(4rem, 17vw, 8.5rem);
+  font-size: clamp(4rem, 16vw, 8rem);
   line-height: 0.85;
   letter-spacing: -0.01em;
-  color: var(--screen);
 }
 
 .masthead p {
+  max-width: 34em;
   color: var(--rose);
 }
 
-/* Upload */
+/* Upload: one drop area, one button */
 .upload {
-  margin: 2.5rem 0 3rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--rule);
+  margin: 2.5rem 0 2rem;
 }
 
-.file-list {
-  list-style: none;
-  margin: 0 0 1.5rem;
-  padding: 0;
-  font-size: 1.0625rem;
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 2.5rem 1.5rem 1.75rem;
+  border: 2px dashed var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 150ms, background-color 150ms;
+}
+
+.dropzone:hover,
+.dropzone.is-dragging {
+  border-color: var(--brass);
+}
+
+.dropzone.is-dragging {
+  background: #4A2129;
+}
+
+/* The real input is hidden, so its keyboard focus is shown on the drop area */
+.dropzone:focus-within {
+  outline: 3px solid var(--brass);
+  outline-offset: 3px;
+}
+
+.dropzone-title {
+  font-weight: 600;
+  font-size: 1.25rem;
+}
+
+.dropzone-hint {
   color: var(--rose);
+  font-size: 0.9375rem;
 }
 
-.file-list li {
+.dropzone .link {
+  color: var(--brass);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-chips li {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.3rem 0;
+  gap: 0.45rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  color: var(--rose);
 }
 
-.file-list li::before {
+.file-chips li::before {
   content: "";
-  width: 0.7rem;
-  height: 0.7rem;
-  border: 1.5px solid var(--rule);
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
+  border: 1.5px solid var(--line);
 }
 
-.file-list li.is-ready {
+.file-chips li.is-ready {
+  border-color: var(--brass);
   color: var(--screen);
 }
 
-.file-list li.is-ready::before {
+.file-chips li.is-ready::before {
   background: var(--brass);
   border-color: var(--brass);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-
 .button {
-  display: inline-block;
-  padding: 0.7rem 1.4rem;
-  border: 1.5px solid var(--brass);
-  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.9rem 1.5rem;
+  border: 0;
+  border-radius: 12px;
   background: var(--brass);
   color: var(--velvet);
-  font-family: var(--display);
+  font-family: var(--text);
   font-weight: 700;
-  font-size: 1.25rem;
-  line-height: 1.2;
-  letter-spacing: 0.02em;
+  font-size: 1.0625rem;
   cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
   background: var(--screen);
-  border-color: var(--screen);
 }
 
 .button:disabled {
-  opacity: 0.6;
-  cursor: progress;
+  background: var(--surface);
+  color: var(--rose);
+  cursor: not-allowed;
 }
 
-.button-quiet {
-  background: transparent;
-  color: var(--screen);
+/* Loading state: the countdown leader from the head of a film reel, with its sweeping hand */
+@property --sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
 
-.button-quiet:hover {
-  color: var(--velvet);
+.leader {
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background:
+    linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat,
+    linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat,
+    conic-gradient(rgba(199, 165, 169, 0.45) var(--sweep), transparent 0);
+  animation: leader-sweep 1s linear infinite;
 }
 
-/* The real input is hidden, so its keyboard focus is shown on the label */
-#file-upload:focus-visible + .button-quiet {
-  outline: 3px solid var(--brass);
-  outline-offset: 3px;
+@keyframes leader-sweep {
+  to { --sweep: 360deg; }
 }
 
 .error {
-  padding: 1rem 1.25rem;
+  margin-bottom: 2rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: 12px;
   background: var(--screen);
   color: var(--velvet);
-  border-left: 6px solid var(--brass);
+  font-weight: 500;
 }
 
-/* Results: plain sentences, with the numbers set in the marquee face */
-.results h2 {
-  margin: 0 0 0.75rem;
-  font-family: var(--display);
-  font-weight: 700;
-  font-size: 1.5rem;
+/* Results: four figures in one row, then the decade ruler */
+.results {
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+
+.empty {
   color: var(--rose);
 }
 
-.results .lead {
-  font-size: 1.6rem;
-  line-height: 1.35;
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1.5rem 1rem;
+  margin: 0 0 2.5rem;
 }
 
-.figure {
+.figures div {
+  display: flex;
+  flex-direction: column;
+}
+
+.figures dd {
+  order: -1;
+  margin: 0;
   font-family: var(--display);
   font-weight: 800;
-  font-size: 1.2em;
+  font-size: clamp(2.25rem, 6vw, 3rem);
+  line-height: 1;
   color: var(--brass);
+}
+
+.figures dt {
+  margin-top: 0.4rem;
+  font-size: 0.875rem;
+  color: var(--rose);
 }
 
 /* Era ruler: one band per decade, the span of your films drawn over it */
 .ruler {
-  margin: 1.5rem 0 2.25rem;
+  margin: 0;
 }
 
 .ruler-track {
   position: relative;
-  height: 3.25rem;
-  border-bottom: 1px solid var(--rule);
+  height: 3rem;
+  border-bottom: 1px solid var(--line);
 }
 
 .decade {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-left: 1px solid var(--rule);
+  border-left: 1px solid var(--line);
 }
 
 .decade.is-top {
-  background: rgba(217, 168, 78, 0.22);
+  background: rgba(226, 180, 87, 0.2);
 }
 
 .decade-label {
@@ -177,8 +250,9 @@
 
 .ruler-span {
   position: absolute;
-  bottom: 0.9rem;
+  bottom: 0.85rem;
   height: 0.5rem;
+  border-radius: 999px;
   background: var(--brass);
   transform-origin: left;
   animation: draw-span 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
@@ -188,9 +262,30 @@
   from { transform: scaleX(0); }
 }
 
+.ruler figcaption {
+  margin-top: 2.25rem;
+  font-size: 0.875rem;
+  color: var(--rose);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ruler-span {
     animation: none;
+  }
+
+  .dropzone {
+    transition: none;
+  }
+
+  .leader {
+    animation: none;
+    --sweep: 90deg;
+  }
+}
+
+@media (max-width: 40rem) {
+  .figures {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 

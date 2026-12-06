@@ -1,19 +1,20 @@
 :root {
-  --velvet: #3A1218;
-  --screen: #F3E7D3;
-  --brass: #D9A84E;
-  --rose: #C99AA0;
-  --rule: #9A6269;
+  --velvet: #2B0F14;
+  --surface: #3A1820;
+  --screen: #F5EDE1;
+  --brass: #E2B457;
+  --rose: #C7A5A9;
+  --line: #9A6A71;
 
   --display: "Big Shoulders Display", "Arial Narrow", sans-serif;
-  --text: "Newsreader", Georgia, serif;
+  --text: "Schibsted Grotesk", system-ui, sans-serif;
 
   color-scheme: dark;
   background-color: var(--velvet);
   color: var(--screen);
   font-family: var(--text);
   font-size: 100%;
-  line-height: 1.6;
+  line-height: 1.5;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -44,4 +45,32 @@ body {
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* Film perforations down both edges, only where the page has empty margins.
+   They scroll with the content, like film running through a projector. */
+#root {
+  position: relative;
+  min-height: 100vh;
+}
+
+@media (min-width: 62rem) {
+  #root::before,
+  #root::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2.25rem;
+    background: #22090D url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 28'%3E%3Crect x='10' y='8' width='16' height='12' rx='3' fill='%233A1820'/%3E%3C/svg%3E") center top / 100% 1.75rem repeat-y;
+    pointer-events: none;
+  }
+
+  #root::before {
+    left: 2rem;
+  }
+
+  #root::after {
+    right: 2rem;
+  }
 }

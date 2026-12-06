@@ -2,6 +2,7 @@ import './App.css'
 import { useState } from 'react';
 
 const REQUIRED_FILES = ['watched.csv', 'ratings.csv', 'diary.csv'];
+const MAX_SIZE = 2 * 1024 * 1024;
 
 function EraRuler({ oldest, newest, topDecade }) {
   const start = Math.floor(oldest / 10) * 10;
@@ -13,15 +14,16 @@ function EraRuler({ oldest, newest, topDecade }) {
   for (let d = start; d < end; d += 10) decades.push(d);
 
   return (
-    <div
-      className="ruler"
-      role="img"
-      aria-label={`Timeline from ${start} to ${end}: your films run from ${oldest} to ${newest}, most of them from the ${topDecade}s.`}
-    >
-      <div className="ruler-track" aria-hidden="true">
+    <figure className="ruler">
+      <div
+        className="ruler-track"
+        role="img"
+        aria-label={`Timeline from ${start} to ${end}: your films run from ${oldest} to ${newest}, most of them from the ${topDecade}s.`}
+      >
         {decades.map((d) => (
           <span
             key={d}
+            aria-hidden="true"
             className={`decade${d === topDecade ? ' is-top' : ''}${d % 20 === 0 ? ' is-major' : ''}`}
             style={{ left: `${pct(d)}%`, width: `${(10 / span) * 100}%` }}
           >
@@ -29,11 +31,13 @@ function EraRuler({ oldest, newest, topDecade }) {
           </span>
         ))}
         <span
+          aria-hidden="true"
           className="ruler-span"
           style={{ left: `${pct(oldest)}%`, width: `${pct(newest + 1) - pct(oldest)}%` }}
         />
       </div>
-    </div>
+      <figcaption>Released between {oldest} and {newest}</figcaption>
+    </figure>
   );
 }
 
@@ -43,29 +47,31 @@ function Results({ stats }) {
   if (!totalMovies || !oldestYear) {
     return (
       <section className="results" aria-live="polite">
-        <p>watched.csv has no films with a release year, so there is nothing to count yet.</p>
+        <p className="empty">watched.csv has no films with a release year, so there is nothing to count yet.</p>
       </section>
     );
   }
 
-  // Counts get thousands separators; years must not ("1,927")
-  const n = (value) => <strong className="figure">{value.toLocaleString('en-US')}</strong>;
-  const year = (value) => <strong className="figure">{value}</strong>;
+  const figures = [
+    { value: totalMovies.toLocaleString('en-US'), label: 'films watched' },
+    { value: avgRating > 0 ? avgRating.toFixed(2) : '–', label: avgRating > 0 ? 'average rating out of 5' : 'no ratings yet' },
+    // Years are plain numbers: no thousands separator
+    { value: `${topDecade}s`, label: `favourite decade, ${topCount.toLocaleString('en-US')} films` },
+    { value: topDay !== 'Unknown' ? topDay : '–', label: 'day you log the most' },
+  ];
 
   return (
     <section className="results" aria-live="polite">
-      <h2>Your films</h2>
-      <p className="lead">
-        {n(totalMovies)} films, released between {year(oldestYear)} and {year(newestYear)}.
-      </p>
+      <h2 className="visually-hidden">Your stats</h2>
+      <dl className="figures">
+        {figures.map(({ value, label }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
       <EraRuler oldest={oldestYear} newest={newestYear} topDecade={topDecade} />
-      <p>
-        Most of them come from the {year(topDecade)}s: {n(topCount)} films.{' '}
-        {avgRating > 0
-          ? <>You rate them {n(avgRating)} out of 5 on average.</>
-          : <>You haven&apos;t rated any yet.</>}{' '}
-        {topDay !== 'Unknown' && <>You log the most films on {topDay}s.</>}
-      </p>
     </section>
   );
 }
@@ -74,30 +80,33 @@ function App() {
   const [displayStats, setDisplayStats] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState([]);
+  const [files, setFiles] = useState({});
+  const [dragging, setDragging] = useState(false);
 
-  const validateFiles = (fileList) => {
-    const files = Array.from(fileList);
-    const fileNames = files.map(f => f.name.toLowerCase());
-    const maxSize = 2 * 1024 * 1024;
+  const ready = REQUIRED_FILES.every(name => files[name]);
 
-    if (files.length === 0) return "Choose watched.csv, ratings.csv and diary.csv from your export.";
-    if (files.length !== 3) return `You chose ${files.length} files. Choose exactly 3: watched.csv, ratings.csv and diary.csv.`;
-
-    for (const file of files) {
-      if (!file.name.endsWith('.csv')) return `"${file.name}" isn't a CSV file. Choose the CSV files from your export.`;
-      if (file.size > maxSize) return `"${file.name}" is over 2 MB, the largest file this tool accepts.`;
+  // Keeps only the three files the API reads, so the whole unzipped export can be dropped at once
+  const addFiles = (fileList) => {
+    const picked = Array.from(fileList).filter(f => REQUIRED_FILES.includes(f.name.toLowerCase()));
+    if (picked.length === 0) {
+      setError("None of those files is watched.csv, ratings.csv or diary.csv. Use the files from your Letterboxd export.");
+      return;
     }
+    setError("");
+    setFiles(prev => ({ ...prev, ...Object.fromEntries(picked.map(f => [f.name.toLowerCase(), f])) }));
+  };
 
-    const missingFiles = REQUIRED_FILES.filter(name => !fileNames.includes(name));
-    if (missingFiles.length > 0) return `Still missing: ${missingFiles.join(', ')}.`;
-
+  const validateFiles = (list) => {
+    if (list.length !== 3) return "Add watched.csv, ratings.csv and diary.csv from your export.";
+    for (const file of list) {
+      if (file.size > MAX_SIZE) return `"${file.name}" is over 2 MB, the largest file this tool accepts.`;
+    }
     return null;
   };
 
   const getErrorMessage = (status) => {
     const messages = {
-      400: "One of the files isn't in the format Letterboxd exports. Choose the original CSV files.",
+      400: "One of the files isn't in the format Letterboxd exports. Use the original CSV files.",
       401: "The upload was refused. Refresh the page and try again.",
       403: "The upload was refused. Refresh the page and try again.",
       404: "The stats service can't be reached right now. Try again later.",
@@ -111,23 +120,26 @@ function App() {
     return messages[status] || `The upload failed with error ${status}. Try again.`;
   };
 
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    addFiles(e.dataTransfer.files);
+  };
+
   const handleUpload = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    setError("");
-
-    const fileInput = e.target.elements.files;
-    const validationError = validateFiles(fileInput.files);
+    const list = Object.values(files);
+    const validationError = validateFiles(list);
     if (validationError) {
       setError(validationError);
-      setLoading(false);
       return;
     }
 
+    setLoading(true);
+    setError("");
+
     const formData = new FormData();
-    for (let i = 0; i < fileInput.files.length; i++) {
-      formData.append("files", fileInput.files[i]);
-    }
+    for (const file of list) formData.append("files", file);
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 30000);
@@ -143,13 +155,13 @@ function App() {
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        const message = getErrorMessage(response.status);
-        setError(message);
+        setError(getErrorMessage(response.status));
         return;
       }
 
       const data = await response.json();
       setDisplayStats(data);
+      setFiles({});
     } catch (err) {
       clearTimeout(timeoutId);
       if (err.name === 'AbortError') {
@@ -159,8 +171,6 @@ function App() {
       }
     } finally {
       setLoading(false);
-      setSelected([]);
-      e.target.reset();
     }
   };
 
@@ -168,40 +178,41 @@ function App() {
     <main className="page">
       <header className="masthead">
         <h1>BoxdMetrics</h1>
-        <p>
-          Your Letterboxd history, counted. Export your data from your Letterboxd
-          settings, unzip it, and choose these three files.
-        </p>
+        <p>See your Letterboxd history at a glance. Export your data from your Letterboxd settings, unzip it, and add the files below.</p>
       </header>
 
       <form onSubmit={handleUpload} className="upload">
-        <ul className="file-list">
-          {REQUIRED_FILES.map((name) => {
-            const ready = selected.includes(name);
-            return (
-              <li key={name} className={ready ? 'is-ready' : undefined}>
-                {name}
-                <span className="visually-hidden">{ready ? ', chosen' : ', not chosen yet'}</span>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div className="actions">
+        <label
+          htmlFor="file-upload"
+          className={`dropzone${dragging ? ' is-dragging' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); }}
+          onDrop={handleDrop}
+        >
           <input
             type="file"
-            name="files"
+            id="file-upload"
             multiple
             accept=".csv"
-            id="file-upload"
             className="visually-hidden"
-            onChange={(e) => setSelected(Array.from(e.target.files, f => f.name.toLowerCase()))}
+            onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }}
           />
-          <label htmlFor="file-upload" className="button button-quiet">Choose files</label>
-          <button type="submit" disabled={loading} className="button">
-            {loading ? "Counting…" : "Count my films"}
-          </button>
-        </div>
+          <span className="dropzone-title">Drop your export files here</span>
+          <span className="dropzone-hint">or <span className="link">choose them</span>. Only the three below are used.</span>
+
+          <ul className="file-chips">
+            {REQUIRED_FILES.map((name) => (
+              <li key={name} className={files[name] ? 'is-ready' : undefined}>
+                {name}
+                <span className="visually-hidden">{files[name] ? ', added' : ', not added yet'}</span>
+              </li>
+            ))}
+          </ul>
+        </label>
+
+        <button type="submit" disabled={!ready || loading} className="button">
+          {loading ? <><span className="leader" aria-hidden="true" />Counting…</> : "Show my stats"}
+        </button>
       </form>
 
       {error && (

@@ -25,9 +25,9 @@ resource "aws_ecr_repository" "api" {
 resource "aws_s3_bucket" "terraform_state" {
   bucket = "${var.project_name}--terraform-state-${random_id.suffix.hex}"
 
-  #lifecycle {
-  #prevent_destroy = true
-  #}
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_s3_bucket_versioning" "enabled" {
@@ -83,8 +83,8 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = {
-      API_SECRET_KEY   = var.api_secret_key
-      ENVIRONMENT      = var.environment
+      API_SECRET_KEY = var.api_secret_key
+      ENVIRONMENT    = var.environment
     }
   }
 }

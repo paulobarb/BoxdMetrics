@@ -124,7 +124,7 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 
 | Resource | Purpose | Configuration |
 |----------|---------|---------------|
-| `aws_s3_bucket.terraform_state` | State bucket | Versioned. Not configured as the backend yet: state is still local |
+| `aws_s3_bucket.terraform_state` | State bucket | Versioned and encrypted. It is the Terraform backend (`prod/terraform.tfstate`), with native S3 locking (`use_lockfile`) |
 | `random_id.suffix` | Unique bucket names | 4 random bytes |
 
 ## Monthly cost
@@ -172,7 +172,6 @@ GitHub Push
 - Every image is also tagged with its commit SHA, so an older version can be redeployed. The tags are mutable, though, so `latest` (and in principle a SHA tag) can be overwritten.
 - The deploy only runs if every security check passes.
 - CI logs in through OIDC; no AWS credentials are stored in the repository.
-- Terraform state is local for now. Remote state with locking is planned.
 
 ## Security
 

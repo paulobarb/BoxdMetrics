@@ -125,8 +125,7 @@ jobs:
           run: |
             cd src/backend
             # Build using the dynamic repository name
-            docker build -f Dockerfile.aws -t $REPOSITORY:$IMAGE_TAG .
-
+            docker build --provenance=false --sbom=false --platform linux/amd64 -f Dockerfile.aws -t $REPOSITORY:$IMAGE_TAG .
         - name: Run Trivy vulnerability scanner
           uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
           with:

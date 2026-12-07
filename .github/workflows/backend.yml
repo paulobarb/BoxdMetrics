@@ -31,7 +31,7 @@ jobs:
           - name: Detect backend changes
             id: filter
             if: github.event_name == 'pull_request'
-            uses: dorny/paths-filter@v4.0.3
+            uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
             with:
               filters: |
                 backend:
@@ -45,11 +45,11 @@ jobs:
     
       steps:
           - name: Run checkout
-            uses: actions/checkout@v4
+            uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             with:
               fetch-depth: 0
           - name: Set up Python
-            uses: actions/setup-python@v5
+            uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
             with:
               python-version: '3.11'
               cache: 'pip'
@@ -58,7 +58,7 @@ jobs:
                   python -m pip install --upgrade pip
                   pip install -r ./src/backend/requirements-dev.txt
           - name: Run ruff
-            uses: astral-sh/ruff-action@v3
+            uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
             with:
               version: "0.15.6"
               src: "./src/backend"
@@ -68,7 +68,7 @@ jobs:
             run: |
               pip-audit -r ./src/backend/requirements.txt -r ./src/backend/requirements-dev.txt --ignore-vuln CVE-2026-4539
           - name: Run Gitleaks
-            uses: gitleaks/gitleaks-action@v2.3.9
+            uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
             env:
               GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -83,12 +83,12 @@ jobs:
 
       steps:
         - name: Run checkout
-          uses: actions/checkout@v4
+          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
           with:
             fetch-depth: 0
 
         - name: Set up Python
-          uses: actions/setup-python@v5
+          uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
           with:
             python-version: '3.11'
             cache: 'pip'
@@ -106,7 +106,7 @@ jobs:
 
         - name: Configure AWS credentials
           if: github.event_name == 'push'
-          uses: aws-actions/configure-aws-credentials@v6
+          uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
           with:
             audience: sts.amazonaws.com
             aws-region: ${{ env.AWS_REGION }}
@@ -115,7 +115,7 @@ jobs:
         - name: Login to Amazon ECR
           id: login-ecr
           if: github.event_name == 'push'
-          uses: aws-actions/amazon-ecr-login@v2
+          uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
 
         - name: Build and Scan Image
           env:
@@ -128,7 +128,7 @@ jobs:
             docker build -f Dockerfile.aws -t $REPOSITORY:$IMAGE_TAG .
 
         - name: Run Trivy vulnerability scanner
-          uses: aquasecurity/trivy-action@0.35.0
+          uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
           with:
             image-ref: 'boxdmetrics-api-${{ env.ENV_NAME }}:${{ github.sha }}'
             format: 'table'

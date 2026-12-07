@@ -10,7 +10,7 @@ Live demo: [boxd-metrics.vercel.app](https://boxd-metrics.vercel.app)
 
 ## Overview
 
-Every push or pull request to `main` that touches the backend runs Ruff linting and four security checks in GitHub Actions (Gitleaks, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side, and every pull request that changes it runs fmt, validate, tflint and a Trivy config scan (`terraform.yml`).
+Every push or pull request to `main` that touches the backend runs Ruff linting and four security checks in GitHub Actions (Gitleaks, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side, and every pull request that changes it runs fmt, validate, tflint and a Trivy config scan (`terraform.yml`). Every pull request that changes the frontend runs `npm ci`, ESLint and a Vite build (`frontend.yml`).
 
 - The backend runs on Lambda, which should cost about $0.55/month at current traffic (estimate). The ECS Fargate version it replaced cost $20 or more.
 - GitHub Actions logs in to AWS through OIDC, so no AWS keys are stored in the repository or in GitHub secrets.
@@ -37,6 +37,7 @@ Every push or pull request to `main` that touches the backend runs Ruff linting 
 | Dependencies | pip-audit | Known CVEs in Python dependencies |
 | Images | Trivy | OS and library vulnerabilities in the built image |
 | IaC | Terraform, tflint, Trivy | Version-controlled infrastructure. `terraform.yml` runs fmt, validate, tflint and a Trivy config scan on every PR that touches `infra/terraform/`, with no AWS credentials |
+| Frontend CI | ESLint, Vite | `frontend.yml` runs `npm ci`, lint and build on every PR that touches `src/frontend/`, with no secrets |
 | Auth | AWS IAM + OIDC | Federated identity for CI |
 | Monitoring | CloudWatch Logs (prod), Prometheus + Grafana (local) | No alerting yet |
 
@@ -160,7 +161,6 @@ These are open, most of them found by a Semgrep scan:
 - The rate limit trusts `X-Forwarded-For` (see above). Keying it on the source IP from the Lambda request context would fix that.
 - If `API_SECRET_KEY` is not set, `core/config.py` falls back to `dev_secret_123`. Terraform always sets the variable in production, but the 503 "API key not configured" check in `core/security.py` can never trigger.
 - Both Dockerfiles run as root; neither has a `USER` line.
-- The actions in `backend.yml` are referenced by tag (`@v4`), not by commit SHA. `terraform.yml` pins them by SHA.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
 - CI runs pip-audit with `--ignore-vuln CVE-2026-4539`.
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
@@ -214,7 +214,8 @@ BoxdMetrics/
 │       └── grafana/                # Provisioning and JSON dashboards
 ├── .github/workflows/
 │   ├── backend.yml                 # CI/CD pipeline
-│   └── terraform.yml               # Terraform checks (no AWS credentials)
+│   ├── terraform.yml               # Terraform checks (no AWS credentials)
+│   └── frontend.yml                # Frontend lint and build
 ├── docker-compose.yaml             # Local orchestration
 └── README.md
 ```

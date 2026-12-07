@@ -1,0 +1,4 @@
+# ECR tags stay mutable: backend.yml pushes :latest on every deploy, which an immutable repo rejects.
+AWS-0031
+# S3 uses SSE-S3, not a customer-managed KMS key (~$1/month per key).
+AWS-0132

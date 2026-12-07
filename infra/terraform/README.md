@@ -1,6 +1,6 @@
 # Terraform: serverless Lambda (V2)
 
-> Status: production. Estimated cost: ~$0.55/month at ~100 requests/day (an estimate, not taken from an AWS bill).
+> Status: production. Estimated cost: ~$0.55/month at ~100 requests/day (estimate; see [Monthly cost](#monthly-cost)).
 
 The API gets hours or days between requests, so paying per millisecond of Lambda time costs far less than keeping a server running all day. The trade-off is a cold start on the first request after the function has been idle.
 
@@ -24,15 +24,18 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 │   ┌─────────────────────────────────────────────────────────────────────┐   │
 │   │                         IAM & Security                              │   │
 │   │  ┌─────────────────────┐      ┌─────────────────────────────────┐   │   │
-│   │  │  GitHub OIDC        │      │  Lambda Execution Role          │   │   │
-│   │  │  (Federated Trust)  │─────▶│  • CloudWatch Logs              │   │   │
-│   │  │  repo:BoxdMetrics:* │      │  • S3 Put/Get                   │   │   │
-│   │  └─────────────────────┘      │  • DynamoDB Write/Read          │   │   │
+│   │  │  GitHub OIDC        │      │  GitHub Actions Role            │   │   │
+│   │  │  (Federated Trust)  │─────▶│  • ECR push/pull                │   │   │
+│   │  │  main branch only   │      │  • Lambda update-code           │   │   │
+│   │  └─────────────────────┘      │  • No IAM permissions           │   │   │
 │   │         │                     └─────────────────────────────────┘   │   │
 │   │         │  No AWS credentials in GitHub                             │   │
 │   │         ▼                                                           │   │
 │   │ ┌─────────────────────────────────────────────────────────────────┐ │   │
 │   │ │GitHub Actions can assume role via sts:AssumeRoleWithWebIdentity │ │   │
+│   │ └─────────────────────────────────────────────────────────────────┘ │   │
+│   │ ┌─────────────────────────────────────────────────────────────────┐ │   │
+│   │ │Lambda execution role: CloudWatch Logs, S3 Put/Get, DynamoDB R/W │ │   │
 │   │ └─────────────────────────────────────────────────────────────────┘ │   │
 │   └─────────────────────────────────────────────────────────────────────┘   │
 │                                                                             │
@@ -62,7 +65,7 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 │   │                      │  ─────────────────────────  │                │   │
 │   │                      │  https://xxx.lambda-url...  │                │   │
 │   │                      │  Authorization: NONE        │                │   │
-│   │                      │  CORS: Vercel-locked        │                │   │
+│   │                      │  CORS: Vercel + localhost   │                │   │
 │   │                      └─────────────────────────────┘                │   │
 │   └─────────────────────────────────────────────────────────────────────┘   │
 │                                                                             │
@@ -106,7 +109,7 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 
 | Resource | Purpose | Configuration |
 |----------|---------|---------------|
-| `aws_s3_bucket.csv_uploads` | Raw CSV storage | Default SSE-S3 encryption (applied by AWS), no versioning yet |
+| `aws_s3_bucket.csv_uploads` | Raw CSV storage | Default SSE-S3 encryption (applied by AWS), all public access blocked (`aws_s3_bucket_public_access_block.csv_uploads`), no versioning yet |
 | `aws_dynamodb_table.user_movie_stats` | Cached stats | On-demand billing, string partition key, AWS-owned encryption |
 | `aws_cloudwatch_log_group.api` | Execution logs | 7-day retention |
 
@@ -124,7 +127,7 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 
 | Resource | Purpose | Configuration |
 |----------|---------|---------------|
-| `aws_s3_bucket.terraform_state` | State bucket | Versioned and encrypted. It is the Terraform backend (`prod/terraform.tfstate`), with native S3 locking (`use_lockfile`) |
+| `aws_s3_bucket.terraform_state` | State bucket | Versioned, encrypted, all public access blocked (`aws_s3_bucket_public_access_block.terraform_state`). It is the Terraform backend (`prod/terraform.tfstate`), with native S3 locking (`use_lockfile`) |
 | `random_id.suffix` | Unique bucket names | 4 random bytes |
 
 ## Monthly cost
@@ -146,16 +149,16 @@ The only cost limit in place is the 7-day log retention. Reserved concurrency, S
 ## Deployment flow
 
 ```
-GitHub Push
+GitHub push
 │
-├─ Security Scan
+├─ Security scan
 │  ├── Gitleaks ──▶ secrets detection
 │  ├── Ruff ──────▶ linting
 │  ├── Bandit ────▶ Python SAST
 │  └── pip-audit ─▶ dependency CVEs
 │
-├─ Build & Scan
-│  ├── pytest ────▶ etl tests
+├─ Build and scan
+│  ├── pytest ────▶ all tests
 │  ├── docker build
 │  └── trivy ─────▶ image CVE scan
 │      └── (fails on HIGH/CRITICAL)
@@ -178,7 +181,7 @@ GitHub Push
 ### Function URL and CORS
 
 ```hcl
-# CORS strictly locked to approved origins
+# CORS: browsers may only call from these origins
 resource "aws_lambda_function_url" "api_url" {
   authorization_type = "NONE"  # App-level auth, not AWS SigV4
 
@@ -201,12 +204,16 @@ CORS only controls what a browser lets a web page do. A page on another site can
 ### Application (FastAPI)
 
 ```python
-# Header-based API key validation
-async def verify_api_key(x_api_key: str = Header(...)):
-    if x_api_key != API_KEY:
-        raise HTTPException(status_code=401)
+# Header-based API key check (core/security.py)
+async def verify_api_key(x_api_key: str | None = Header(None)):
+    if not API_KEY:
+        raise HTTPException(status_code=503, detail="API key not configured")
+    if not x_api_key or not secrets.compare_digest(x_api_key.encode(), API_KEY.encode()):
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    return True
 
-# Rate limiting per IP
+# Rate limiting per client (api/routes.py): first X-Forwarded-For IP,
+# which the client can spoof (see Known gaps in the main README)
 @limiter.limit("3/minute")
 ```
 
@@ -214,9 +221,9 @@ async def verify_api_key(x_api_key: str = Header(...)):
 
 | Role | Allowed actions | Resource |
 |------|-----------------|----------|
-| `lambda_execution` | `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` | CloudWatch only |
-| `lambda_app` | `s3:PutObject`, `s3:GetObject` | The CSV bucket only |
-| `lambda_app` | `dynamodb:PutItem`, `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Query` | The stats table only |
+| `lambda_execution_role` (via `lambda_basic_execution`) | `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` | CloudWatch only |
+| `lambda_app_permissions` | `s3:PutObject`, `s3:GetObject` | The CSV bucket only |
+| `lambda_app_permissions` | `dynamodb:PutItem`, `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Query` | The stats table only |
 
 The GitHub Actions role can only be assumed by workflows running on `main`. It can push and pull images in this environment's ECR repository and update the code of this one Lambda function. It has no IAM permissions and can't create or delete resources.
 
@@ -228,7 +235,7 @@ encryption_configuration {
   encryption_type = "AES256"
 }
 
-# Auto-vulnerability scanning
+# ECR scans every image on push
 image_scanning_configuration {
   scan_on_push = true
 }
@@ -247,19 +254,34 @@ The frontend sends this key from the browser, so it is visible in the JavaScript
 
 ### Known gaps
 
-A Semgrep scan of this directory flagged these, and they are still open:
-- ECR tags are mutable (`image_tag_mutability = "MUTABLE"`).
+Semgrep and Trivy scans of this directory flagged these, and they are still open:
+- ECR tags are mutable (`image_tag_mutability = "MUTABLE"`). The deploy pushes `:latest` every time, and an immutable repository would reject the second push. Trivy rule `AWS-0031` is ignored for this reason.
 - DynamoDB uses AWS-owned encryption, not a customer-managed KMS key.
+- The two S3 buckets use SSE-S3, not a customer-managed KMS key (about $1/month per key). Trivy rule `AWS-0132` is ignored for this reason.
 
 The gaps in the application and the pipeline are listed in the [main README](../../README.md#known-gaps).
+
+## CI checks
+
+`.github/workflows/terraform.yml` runs on every pull request to `main`. A `changes` job decides whether `infra/terraform/**` or the workflow file itself was touched, and `terraform-checks` runs only if it was. A skipped job counts as passed, so the check can be required without blocking other PRs. The job runs, in `infra/terraform`:
+
+1. `terraform fmt -check -recursive`
+2. `terraform init -backend=false -input=false -lockfile=readonly`: no S3 access, and it fails if `.terraform.lock.hcl` is out of date.
+3. `terraform validate`
+4. `tflint --init` and `tflint --format compact`
+5. Trivy config scan, `HIGH` and `CRITICAL`, with `.trivyignore`
+
+The workflow has no AWS credentials and no `id-token: write`. It does not run `terraform plan`, because that needs the state, the secrets and an OIDC role that trusts more than `main`.
 
 ## Files
 
 | File | Purpose | Main resources |
 |------|---------|----------------|
 | `main.tf` | Core infrastructure | Lambda, ECR, S3, DynamoDB, IAM roles |
-| `oidc.tf` | GitHub Actions trust | OIDC provider, IAM assume policy |
+| `oidc.tf` | GitHub Actions trust | OIDC provider lookup, GitHub Actions role and policy |
 | `providers.tf` | AWS configuration | eu-north-1, provider versions |
+| `.tflint.hcl` | tflint config | `terraform` (recommended preset) and `aws` 0.50.0 plugins |
+| `.trivyignore` | Accepted Trivy findings | `AWS-0031` and `AWS-0132`, each with its reason (see Known gaps) |
 | `variables.tf` | Inputs | Environment, memory, secrets |
 | `outputs.tf` | Outputs | Function URL, ECR repo, resources |
 | `terraform.tfvars` | Real values; local only, not committed | |

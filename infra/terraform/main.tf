@@ -37,12 +37,28 @@ resource "aws_s3_bucket_versioning" "enabled" {
   }
 }
 
+resource "aws_s3_bucket_public_access_block" "terraform_state" {
+  bucket                  = aws_s3_bucket.terraform_state.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
 # ==============
 # == App Data ==
 # ==============
 
 resource "aws_s3_bucket" "csv_uploads" {
   bucket = "${var.project_name}-csv-uploads-${var.environment}-${random_id.suffix.hex}"
+}
+
+resource "aws_s3_bucket_public_access_block" "csv_uploads" {
+  bucket                  = aws_s3_bucket.csv_uploads.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
 }
 
 resource "aws_dynamodb_table" "user_movie_stats" {

@@ -10,9 +10,9 @@ Live demo: [boxd-metrics.vercel.app](https://boxd-metrics.vercel.app)
 
 ## Overview
 
-Every push or pull request to `main` that touches the backend runs five security checks in GitHub Actions (Gitleaks, Ruff, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side.
+Every push or pull request to `main` that touches the backend runs Ruff linting and four security checks in GitHub Actions (Gitleaks, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side, and every pull request that changes it runs fmt, validate, tflint and a Trivy config scan (`terraform.yml`).
 
-- The backend runs on Lambda, which should cost about $0.55/month at current traffic (an estimate, not taken from an AWS bill). The ECS Fargate version it replaced cost $20 or more.
+- The backend runs on Lambda, which should cost about $0.55/month at current traffic (estimate). The ECS Fargate version it replaced cost $20 or more.
 - GitHub Actions logs in to AWS through OIDC, so no AWS keys are stored in the repository or in GitHub secrets.
 - The API only accepts CORS requests from the Vercel site, has a basic rate limit, and runs under IAM roles that only reach the resources it uses. The [known gaps](#known-gaps) section lists what is still weak.
 
@@ -28,7 +28,7 @@ Every push or pull request to `main` that touches the backend runs five security
 |----------|-----------|---------------|
 | Frontend | React, Vite | Static site on Vercel; the API key it sends is public (see [API key](#api-key-not-a-secret)) |
 | Backend | FastAPI, Python | Input validation, type checking, rate limiting |
-| Serverless | AWS Lambda (Mangum) | No long-running server to attack; each function has its own IAM role |
+| Serverless | AWS Lambda (Mangum) | No long-running server to attack; the function runs under its own IAM role |
 | Container | Docker multi-stage on the AWS Lambda Python base image | Build tools stay in the builder stage |
 | Registry | Amazon ECR | Image scanning on push, AES-256 encryption at rest |
 | CI/CD | GitHub Actions | OIDC authentication, no long-lived AWS keys |
@@ -36,7 +36,7 @@ Every push or pull request to `main` that touches the backend runs five security
 | Secrets | Gitleaks | Secret detection in CI |
 | Dependencies | pip-audit | Known CVEs in Python dependencies |
 | Images | Trivy | OS and library vulnerabilities in the built image |
-| IaC | Terraform | Version-controlled infrastructure |
+| IaC | Terraform, tflint, Trivy | Version-controlled infrastructure. `terraform.yml` runs fmt, validate, tflint and a Trivy config scan on every PR that touches `infra/terraform/`, with no AWS credentials |
 | Auth | AWS IAM + OIDC | Federated identity for CI |
 | Monitoring | CloudWatch Logs (prod), Prometheus + Grafana (local) | No alerting yet |
 
@@ -49,7 +49,7 @@ The `infra/` directory holds two versions of the infrastructure.
 ```hcl
 # resources: Lambda, ECR, IAM, CloudWatch
 # also provisioned for upcoming persistence: S3 (CSV uploads), DynamoDB (stats)
-# cost: ~$0.55/month at current usage
+# cost: ~$0.55/month (estimate)
 # cold start: ~10 s observed (not formally measured yet)
 ```
 
@@ -62,7 +62,7 @@ The `infra/` directory holds two versions of the infrastructure.
 ```hcl
 # resources: ECS Cluster, Fargate Tasks, VPC
 # cost: ~$20+/month (always-on)
-# use case: Sustained load, custom networking requirements
+# use case: sustained load, custom networking requirements
 ```
 
 Kept for reference. Its README explains why the project moved to Lambda.
@@ -104,7 +104,7 @@ No alarms exist yet. These are the thresholds planned for them:
 
 Docker Compose loads two dashboards:
 
-- [AppHealth.json](infra/monitoring/grafana/AppHealth.json) shows RED metrics: request rate, p95 latency and error rate, which is what users notice.
+- [AppHealth.json](infra/monitoring/grafana/AppHealth.json) shows RED metrics: request rate, p95 latency and error rate.
 - [Infrastructure.json](infra/monitoring/grafana/Infrastructure.json) shows USE metrics: CPU, memory growth and container restarts, for spotting leaks and resource limits.
 
 [infra/monitoring/README.md](infra/monitoring/) describes each panel.
@@ -116,27 +116,27 @@ Docker Compose loads two dashboards:
 │  THREAT MODEL                                                               │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│  Threat: Unauthorized API Access                                            │
+│  Threat: Unauthorized API access                                            │
 │  Mitigation: X-API-Key header check. The key ships in the frontend bundle,  │
 │  so it only filters casual traffic; see "API key" below                     │
 │                                                                             │
-│  Threat: Credential Leakage (Git commit)                                    │
-│  Mitigation: Zero-config 'dummy' keys for local dev + GitHub Secrets        │
+│  Threat: Credential leakage (Git commit)                                    │
+│  Mitigation: Gitleaks in CI + secrets in GitHub Secrets / gitignored tfvars │
 │                                                                             │
-│  Threat: Dependency Supply Chain Attack                                     │
+│  Threat: Dependency supply chain attack                                     │
 │  Mitigation: pip-audit CVE scanning + lock files                            │
 │                                                                             │
-│  Threat: Container Escape                                                   │
-│  Mitigation: AWS Lambda base image + Trivy scanning + least-privilege role  │
+│  Threat: Container escape                                                   │
+│  Mitigation: Lambda isolation + least-privilege role; Trivy for image CVEs  │
 │                                                                             │
-│  Threat: DDoS / Billing Attack                                              │
+│  Threat: DDoS / billing attack                                              │
 │  Mitigation: CORS origin blocking + rate limiting (slowapi)                 │
 │  Note: Redis-backed locally; in-memory per Lambda instance in production    │
 │                                                                             │
 │  Threat: Injection (CSV parsing)                                            │
 │  Mitigation: Pandas strict column validation, size limits (2MB max)         │
 │                                                                             │
-│  Threat: IAM Privilege Escalation                                           │
+│  Threat: IAM privilege escalation                                           │
 │  Mitigation: Least-privilege roles, OIDC trust limited to the main branch   │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -160,11 +160,11 @@ These are open, most of them found by a Semgrep scan:
 - The rate limit trusts `X-Forwarded-For` (see above). Keying it on the source IP from the Lambda request context would fix that.
 - If `API_SECRET_KEY` is not set, `core/config.py` falls back to `dev_secret_123`. Terraform always sets the variable in production, but the 503 "API key not configured" check in `core/security.py` can never trigger.
 - Both Dockerfiles run as root; neither has a `USER` line.
-- GitHub Actions are referenced by tag (`@v4`), not by commit SHA.
+- The actions in `backend.yml` are referenced by tag (`@v4`), not by commit SHA. `terraform.yml` pins them by SHA.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
 - CI runs pip-audit with `--ignore-vuln CVE-2026-4539`.
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
-- ECR tags are mutable and DynamoDB has no customer-managed KMS key (see the [Terraform README](infra/terraform/README.md#known-gaps)).
+- ECR tags are mutable, and DynamoDB and the S3 buckets have no customer-managed KMS key (see the [Terraform README](infra/terraform/README.md#known-gaps)).
 
 ## Tests
 
@@ -208,12 +208,13 @@ BoxdMetrics/
 │       └── Dockerfile
 ├── infra/
 │   ├── terraform/                  # Current Lambda infrastructure
-│   ├── terraform-legacy/           # Documented ECS evolution
+│   ├── terraform-legacy/           # Old ECS Fargate version (reference only)
 │   └── monitoring/                 
 │       ├── prometheus.yml          # Scrape configurations
-│       └── grafana/                # Provisioning & JSON Dashboards
+│       └── grafana/                # Provisioning and JSON dashboards
 ├── .github/workflows/
-│   └── backend.yml                 # CI/CD pipeline
+│   ├── backend.yml                 # CI/CD pipeline
+│   └── terraform.yml               # Terraform checks (no AWS credentials)
 ├── docker-compose.yaml             # Local orchestration
 └── README.md
 ```

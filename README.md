@@ -161,7 +161,6 @@ These are open, most of them found by a Semgrep scan:
 - If `API_SECRET_KEY` is not set, `core/config.py` falls back to `dev_secret_123`. Terraform always sets the variable in production, but the 503 "API key not configured" check in `core/security.py` can never trigger.
 - Both Dockerfiles run as root; neither has a `USER` line.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
-- CI runs pip-audit with `--ignore-vuln CVE-2026-4539`.
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
 - The alarm notifies only on the transition into ALARM. If the kill-switch invocation is lost (dropped after the 6-hour async retry window, or failing), the alarm stays in ALARM and does not fire again. The email from that first transition is the warning. There is no dead-letter queue.
 - The kill switch Lambda shares the account's 10 concurrent executions with the API (reserved concurrency is impossible at that quota), so a flood can delay it. SNS invokes Lambda asynchronously, so a throttled kill-switch invocation waits in Lambda's async queue and is retried for up to 6 hours. The fix is a concurrency quota increase, then reserved concurrency for both functions.
@@ -180,7 +179,7 @@ pytest tests/ -v
 bandit -r . -x tests/
 
 # Dependency audit
-pip-audit -r requirements.txt
+pip-audit -r requirements-lock.txt
 
 # Local security check
 docker run --rm -v $(pwd):/code aquasec/trivy fs /code

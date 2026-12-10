@@ -29,7 +29,7 @@ PYTHONPATH=./src/backend python -m pytest ./src/backend/tests
 # Lint and security checks (same as CI). Use ruff 0.15.6: newer versions flag extra rules
 ruff check src/backend
 bandit -r src/backend -x src/backend/tests
-pip-audit -r src/backend/requirements.txt -r src/backend/requirements-dev.txt --ignore-vuln CVE-2026-4539
+pip-audit -r src/backend/requirements-lock.txt -r src/backend/requirements-dev.txt
 
 # Frontend
 cd src/frontend && npm run lint && npm run build

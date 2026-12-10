@@ -18,6 +18,24 @@ resource "aws_ecr_repository" "api" {
   }
 }
 
+# Keep the 5 newest images; Lambda runs the newest, so it is never expired.
+resource "aws_ecr_lifecycle_policy" "api" {
+  repository = aws_ecr_repository.api.name
+
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Keep the last 5 images"
+      selection = {
+        tagStatus   = "any"
+        countType   = "imageCountMoreThan"
+        countNumber = 5
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
+
 # ======================
 # == Terraform Memory ==
 # ======================

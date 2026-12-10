@@ -100,6 +100,7 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 | Resource | Purpose | Configuration |
 |----------|---------|---------------|
 | `aws_ecr_repository.api` | Container image storage | AES256 encryption, scan on push, mutable tags |
+| `aws_ecr_lifecycle_policy.api` | Limits image storage | Keeps the 5 newest images, expires the rest |
 | `aws_lambda_function.api` | Runs the API | 512 MB RAM, 30 s timeout, container image |
 | `aws_lambda_function_url.api_url` | HTTPS endpoint | CORS restricted to listed origins |
 
@@ -112,6 +113,25 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 | `aws_s3_bucket.csv_uploads` | Raw CSV storage | Default SSE-S3 encryption (applied by AWS), all public access blocked (`aws_s3_bucket_public_access_block.csv_uploads`), no versioning yet |
 | `aws_dynamodb_table.user_movie_stats` | Cached stats | On-demand billing, string partition key, AWS-owned encryption |
 | `aws_cloudwatch_log_group.api` | Execution logs | 7-day retention |
+
+### Cost alerts (`cost.tf`)
+
+| Resource | Purpose | Configuration |
+|----------|---------|---------------|
+| `aws_budgets_budget.monthly` | Monthly spend alert | $10/month; emails at 50%, 80% and 100% actual and 100% forecasted |
+| `aws_ce_anomaly_subscription.daily` | Unusual spend alert | Daily email when an anomaly has an impact of $1 or more. Uses the existing `SERVICE` monitor, which Terraform does not manage |
+
+### Kill switch (`kill_switch.tf`)
+
+| Resource | Purpose | Configuration |
+|----------|---------|---------------|
+| `aws_cloudwatch_metric_alarm.api_invocations` | Detects an invocation spike | `Invocations` of the API, sum over 5 min, more than 300 |
+| `aws_sns_topic.kill_switch` | Carries the alarm | Unencrypted on purpose (Trivy `AWS-0095` ignored): alarms can't publish to the AWS-managed key, and a customer-managed key costs ~$1/month |
+| `aws_sns_topic_subscription.kill_switch_lambda` / `kill_switch_email` | Delivery | The kill-switch Lambda, and `var.alert_email` (confirm it once from the inbox) |
+| `aws_lambda_function.kill_switch` | Throttles the API | Python 3.12, 128 MB, 10 s; sets the API's reserved concurrency to 0 |
+| `aws_lambda_permission.kill_switch_sns` | Lets SNS invoke it | Source limited to the topic |
+| `aws_iam_role.kill_switch` + `aws_iam_role_policy.kill_switch` | Its permissions | `lambda:PutFunctionConcurrency` on the API function only, log writes on its own log group |
+| `aws_cloudwatch_log_group.kill_switch` | Its logs | 7-day retention |
 
 ### IAM
 
@@ -144,7 +164,36 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 
 The estimate assumes ~100 requests/day at ~200 ms each.
 
-The only cost limit in place is the 7-day log retention. Reserved concurrency, S3 lifecycle rules and AWS Budgets alerts are not set up yet.
+Cost limits in place: 7-day log retention, the monthly budget alerts, the daily anomaly alerts and the ECR lifecycle policy (5 images). The budget and anomaly alerts only send email: they warn, they do not stop spending. The [kill switch](#kill-switch) is what stops it. Reserved concurrency (not possible at the current quota) and S3 lifecycle rules are not set up.
+
+Set these two values in `terraform.tfvars` (gitignored):
+
+```hcl
+alert_email              = "you@example.com"
+cost_anomaly_monitor_arn = "arn:aws:ce::<account-id>:anomalymonitor/<monitor-id>"
+```
+
+Find the monitor ARN with `aws ce get-anomaly-monitors`. The account needs an existing `SERVICE` monitor.
+
+## Kill switch
+
+This is the cost ceiling for abuse from many IPs, which the per-IP rate limit can't stop. If the API gets more than 300 invocations in 5 minutes, the alarm publishes to SNS, and the kill-switch Lambda sets the API's reserved concurrency to 0. Every request then gets a 429. It reacts in about 5 to 10 minutes (CloudWatch metric delay plus the 5-minute period), not instantly. The threshold is `local.kill_switch_invocations_per_5min` in `kill_switch.tf`.
+
+The kill switch shares the account's 10 concurrent executions with the API, so a flood can delay it. A concurrency quota increase, then reserved concurrency for both functions, would fix that.
+
+**Check whether it fired:** you get an email, and this shows `"ReservedConcurrentExecutions": 0` (it prints `{}` when the API is open):
+
+```bash
+aws lambda get-function-concurrency --function-name boxdmetrics-api-prod
+```
+
+**Reopen the API** (after finding out what caused the spike):
+
+```bash
+aws lambda delete-function-concurrency --function-name boxdmetrics-api-prod
+```
+
+`terraform apply` also resets it, because the API function has no reserved concurrency in the configuration. Be careful: running it during an ongoing attack reopens the API.
 
 ## Deployment flow
 
@@ -212,8 +261,8 @@ async def verify_api_key(x_api_key: str | None = Header(None)):
         raise HTTPException(status_code=401, detail="Invalid API key")
     return True
 
-# Rate limiting per client (api/routes.py): first X-Forwarded-For IP,
-# which the client can spoof (see Known gaps in the main README)
+# Rate limiting per client (core/security.py): keyed on the Lambda source IP
+# (requestContext.http.sourceIp, via get_remote_address), 3/minute per IP
 @limiter.limit("3/minute")
 ```
 
@@ -224,6 +273,7 @@ async def verify_api_key(x_api_key: str | None = Header(None)):
 | `lambda_execution_role` (via `lambda_basic_execution`) | `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` | CloudWatch only |
 | `lambda_app_permissions` | `s3:PutObject`, `s3:GetObject` | The CSV bucket only |
 | `lambda_app_permissions` | `dynamodb:PutItem`, `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Query` | The stats table only |
+| `kill_switch` | `lambda:PutFunctionConcurrency`; `logs:CreateLogStream`, `logs:PutLogEvents` | The API function only; the kill-switch Lambda's own log group |
 
 The GitHub Actions role can only be assumed by workflows running on `main`. It can push and pull images in this environment's ECR repository and update the code of this one Lambda function. It has no IAM permissions and can't create or delete resources.
 
@@ -258,6 +308,7 @@ Semgrep and Trivy scans of this directory flagged these, and they are still open
 - ECR tags are mutable (`image_tag_mutability = "MUTABLE"`). The deploy pushes `:latest` every time, and an immutable repository would reject the second push. Trivy rule `AWS-0031` is ignored for this reason.
 - DynamoDB uses AWS-owned encryption, not a customer-managed KMS key.
 - The two S3 buckets use SSE-S3, not a customer-managed KMS key (about $1/month per key). Trivy rule `AWS-0132` is ignored for this reason.
+- The kill-switch SNS topic is unencrypted: CloudWatch alarms can't publish to a topic encrypted with the AWS-managed `alias/aws/sns` key, and a customer-managed key costs ~$1/month. Trivy rule `AWS-0095` is ignored for this reason.
 
 The gaps in the application and the pipeline are listed in the [main README](../../README.md#known-gaps).
 
@@ -265,11 +316,12 @@ The gaps in the application and the pipeline are listed in the [main README](../
 
 `.github/workflows/terraform.yml` runs on every pull request to `main`. A `changes` job decides whether `infra/terraform/**` or the workflow file itself was touched, and `terraform-checks` runs only if it was. A skipped job counts as passed, so the check can be required without blocking other PRs. The job runs, in `infra/terraform`:
 
-1. `terraform fmt -check -recursive`
-2. `terraform init -backend=false -input=false -lockfile=readonly`: no S3 access, and it fails if `.terraform.lock.hcl` is out of date.
-3. `terraform validate`
-4. `tflint --init` and `tflint --format compact`
-5. Trivy config scan, `HIGH` and `CRITICAL`, with `.trivyignore`
+1. Ruff 0.15.6 and Bandit on `kill_switch/`. That Lambda is deployed by Terraform, not by `backend.yml`, so it is linted here.
+2. `terraform fmt -check -recursive`
+3. `terraform init -backend=false -input=false -lockfile=readonly`: no S3 access, and it fails if `.terraform.lock.hcl` is out of date.
+4. `terraform validate`
+5. `tflint --init` and `tflint --format compact`
+6. Trivy config scan, `HIGH` and `CRITICAL`, with `.trivyignore`
 
 The workflow has no AWS credentials and no `id-token: write`. It does not run `terraform plan`, because that needs the state, the secrets and an OIDC role that trusts more than `main`.
 
@@ -278,10 +330,12 @@ The workflow has no AWS credentials and no `id-token: write`. It does not run `t
 | File | Purpose | Main resources |
 |------|---------|----------------|
 | `main.tf` | Core infrastructure | Lambda, ECR, S3, DynamoDB, IAM roles |
+| `cost.tf` | Cost alerts | Budget, Cost Anomaly subscription |
 | `oidc.tf` | GitHub Actions trust | OIDC provider lookup, GitHub Actions role and policy |
 | `providers.tf` | AWS configuration | eu-north-1, provider versions |
 | `.tflint.hcl` | tflint config | `terraform` (recommended preset) and `aws` 0.50.0 plugins |
-| `.trivyignore` | Accepted Trivy findings | `AWS-0031` and `AWS-0132`, each with its reason (see Known gaps) |
+| `.trivyignore` | Accepted Trivy findings | `AWS-0031`, `AWS-0095` and `AWS-0132`, each with its reason (see Known gaps) |
+| `kill_switch.tf` | Alarm, SNS topic and kill-switch Lambda | Code in `kill_switch/handler.py` |
 | `variables.tf` | Inputs | Environment, memory, secrets |
 | `outputs.tf` | Outputs | Function URL, ECR repo, resources |
 | `terraform.tfvars` | Real values; local only, not committed | |

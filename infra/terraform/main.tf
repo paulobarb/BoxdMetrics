@@ -18,7 +18,7 @@ resource "aws_ecr_repository" "api" {
   }
 }
 
-# Keep the 5 newest images; Lambda runs the newest, so it is never expired.
+# keep the 5 newest images
 resource "aws_ecr_lifecycle_policy" "api" {
   repository = aws_ecr_repository.api.name
 

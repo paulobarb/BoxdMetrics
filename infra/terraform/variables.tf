@@ -38,3 +38,14 @@ variable "api_secret_key" {
 #  type = string
 #  sensitive = true
 #}
+
+variable "alert_email" {
+  description = "Email that receives budget and cost anomaly alerts"
+  type        = string
+  sensitive   = true
+}
+
+variable "cost_anomaly_monitor_arn" {
+  description = "ARN of the existing Cost Anomaly Detection SERVICE monitor (not managed by Terraform)"
+  type        = string
+}

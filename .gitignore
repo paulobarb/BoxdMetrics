@@ -79,3 +79,6 @@ CLAUDE.local.md
 
 # Personal session log, kept local only
 docs/PROGRESS.md
+
+# Built by Terraform (archive_file)
+infra/terraform/kill_switch.zip

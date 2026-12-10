@@ -10,7 +10,7 @@ Live demo: [boxd-metrics.vercel.app](https://boxd-metrics.vercel.app)
 
 ## Overview
 
-Every push or pull request to `main` that touches the backend runs Ruff linting and four security checks in GitHub Actions (Gitleaks, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side, and every pull request that changes it runs fmt, validate, tflint and a Trivy config scan (`terraform.yml`). Every pull request that changes the frontend runs `npm ci`, ESLint and a Vite build (`frontend.yml`).
+Every push or pull request to `main` that touches the backend runs Ruff linting and four security checks in GitHub Actions (Gitleaks, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side, and every pull request that changes it runs fmt, validate, tflint, a Trivy config scan, and Ruff and Bandit on the kill-switch Lambda (`terraform.yml`). Every pull request that changes the frontend runs `npm ci`, ESLint and a Vite build (`frontend.yml`).
 
 - The backend runs on Lambda, which should cost about $0.55/month at current traffic (estimate). The ECS Fargate version it replaced cost $20 or more.
 - GitHub Actions logs in to AWS through OIDC, so no AWS keys are stored in the repository or in GitHub secrets.
@@ -36,10 +36,10 @@ Every push or pull request to `main` that touches the backend runs Ruff linting 
 | Secrets | Gitleaks | Secret detection in CI |
 | Dependencies | pip-audit | Known CVEs in Python dependencies |
 | Images | Trivy | OS and library vulnerabilities in the built image |
-| IaC | Terraform, tflint, Trivy | Version-controlled infrastructure. `terraform.yml` runs fmt, validate, tflint and a Trivy config scan on every PR that touches `infra/terraform/`, with no AWS credentials |
+| IaC | Terraform, tflint, Trivy | Version-controlled infrastructure. `terraform.yml` runs fmt, validate, tflint, a Trivy config scan, and Ruff and Bandit on the kill-switch Lambda on every PR that touches `infra/terraform/`, with no AWS credentials |
 | Frontend CI | ESLint, Vite | `frontend.yml` runs `npm ci`, lint and build on every PR that touches `src/frontend/`, with no secrets |
 | Auth | AWS IAM + OIDC | Federated identity for CI |
-| Monitoring | CloudWatch Logs (prod), Prometheus + Grafana (local) | No alerting yet |
+| Monitoring | CloudWatch Logs (prod), Prometheus + Grafana (local) | Invocations alarm triggers a kill switch; budget and anomaly email alerts |
 
 ## Infrastructure as code
 
@@ -93,13 +93,13 @@ docker-compose up --build -d
 
 ### Production (CloudWatch)
 
-No alarms exist yet. These are the thresholds planned for them:
+One alarm exists: the API Lambda's invocations (`Invocations`, sum over 5 minutes) above 300 trigger the kill switch, which sets the API's reserved concurrency to 0 so every request gets a 429 until someone reopens it (see [infra/terraform/README.md](infra/terraform/README.md#kill-switch)). It reacts within about 5 to 10 minutes (CloudWatch metric delay plus the 5-minute period), not instantly. The other thresholds are still planned:
 
-| Metric | Source | Planned alert threshold |
-|--------|--------|-------------------------|
-| Invocations | Lambda | None (usage tracking only) |
-| Duration | Lambda | > 5 s (p99 latency, cold starts) |
-| Errors | Lambda | > 1% error rate |
+| Metric | Source | Alert threshold |
+|--------|--------|-----------------|
+| Invocations | Lambda | > 300 per 5 min (kill switch) |
+| Duration | Lambda | Planned: > 5 s (p99 latency, cold starts) |
+| Errors | Lambda | Planned: > 1% error rate |
 
 ### Local (Prometheus + Grafana)
 
@@ -149,7 +149,7 @@ The frontend sends the key in the `X-API-Key` header, and Vite writes `VITE_*` v
 The key blocks requests from anyone who hasn't copied it from the app. It doesn't authenticate users, and it doesn't stop someone calling the API directly with `curl`. CORS doesn't stop that either, because only browsers enforce CORS.
 
 What limits abuse today:
-- 3 requests per minute per client. In production the limiter identifies the client by the first IP in the `X-Forwarded-For` header, which the client can set itself, so it only slows down casual traffic. The counter also lives in each Lambda instance's memory, so it resets on cold starts and isn't shared between instances.
+- 3 requests per minute per client. In production the limiter identifies the client by the source IP AWS hands to Lambda (`requestContext.http.sourceIp`), which the client can't set. The counter also lives in each Lambda instance's memory, so it resets on cold starts and isn't shared between instances. Someone with many IPs still gets 3 requests per minute per IP; the kill switch (see infra/terraform/README.md) is the ceiling for that.
 - 2 MB file size limit.
 - No data is stored. Each uploaded CSV is processed in memory and discarded; nothing is written to S3 or DynamoDB yet.
 
@@ -158,12 +158,13 @@ To make the key a real secret, the frontend would need to call a server-side pro
 ### Known gaps
 
 These are open, most of them found by a Semgrep scan:
-- The rate limit trusts `X-Forwarded-For` (see above). Keying it on the source IP from the Lambda request context would fix that.
 - If `API_SECRET_KEY` is not set, `core/config.py` falls back to `dev_secret_123`. Terraform always sets the variable in production, but the 503 "API key not configured" check in `core/security.py` can never trigger.
 - Both Dockerfiles run as root; neither has a `USER` line.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
 - CI runs pip-audit with `--ignore-vuln CVE-2026-4539`.
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
+- The alarm notifies only on the transition into ALARM. If the kill-switch invocation is lost (dropped after the 6-hour async retry window, or failing), the alarm stays in ALARM and does not fire again. The email from that first transition is the warning. There is no dead-letter queue.
+- The kill switch Lambda shares the account's 10 concurrent executions with the API (reserved concurrency is impossible at that quota), so a flood can delay it. SNS invokes Lambda asynchronously, so a throttled kill-switch invocation waits in Lambda's async queue and is retried for up to 6 hours. The fix is a concurrency quota increase, then reserved concurrency for both functions.
 - ECR tags are mutable, and DynamoDB and the S3 buckets have no customer-managed KMS key (see the [Terraform README](infra/terraform/README.md#known-gaps)).
 
 ## Tests

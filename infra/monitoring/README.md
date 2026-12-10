@@ -104,7 +104,7 @@ RED metrics (rate, errors, duration): what users of the API notice.
 | Avg Duration | `rate(duration_sum) / rate(duration_count)` | Average API latency |
 | P95 Latency | `histogram_quantile(0.95, ...)` | 95% of requests are faster than this line |
 
-Useful while load testing, to catch performance regressions, and to spot error spikes by eye (there are no alerts).
+Useful while load testing, to catch performance regressions, and to spot error spikes by eye (there are no local alerts).
 
 ### Infrastructure dashboard (`Infrastructure.json`)
 
@@ -170,7 +170,7 @@ fields @timestamp, @message
 
 ## Alerting
 
-There are no alerts yet, locally or in production. These are the thresholds to watch for by hand on the local dashboards:
+There are no local Prometheus or Grafana alerts. In production there is one CloudWatch alarm: API invocations above 300 per 5 minutes trigger the kill switch (see [the kill switch runbook](../terraform/README.md#kill-switch)). These are the thresholds to watch for by hand on the local dashboards:
 
 | Metric | Warning | Critical | Action |
 |--------|---------|----------|--------|
@@ -179,7 +179,7 @@ There are no alerts yet, locally or in production. These are the thresholds to w
 | Memory growth | > 50 MB/5m | > 100 MB/5m | Check DataFrame cleanup |
 | CPU | > 80% | > 95% | Look for infinite loops |
 
-A production alarm would look like this (not implemented):
+An alarm on Lambda errors is planned, not implemented. It would look like this:
 
 ```hcl
 # Example alarm structure (not yet implemented)
@@ -238,7 +238,7 @@ docker-compose logs -f grafana
 | Retention | Lost when the containers are removed | 7 days (configurable) |
 | Queries | PromQL | CloudWatch Logs Insights |
 | Dashboards | Grafana | Basic CloudWatch console |
-| Alerting | None (watch the dashboards) | None yet; CloudWatch alarms can notify through SNS |
+| Alerting | None (watch the dashboards) | One CloudWatch alarm (invocations > 300 per 5 min, triggers the kill switch); no error alarm yet |
 | Cold starts | Not applicable (the container stays up) | `Init Duration` in the REPORT log line |
 
 ## Related documentation

@@ -180,7 +180,7 @@ pytest tests/ -v
 bandit -r . -x tests/
 
 # Dependency audit
-pip-audit -r requirements.txt
+pip-audit -r requirements-lock.txt
 
 # Local security check
 docker run --rm -v $(pwd):/code aquasec/trivy fs /code

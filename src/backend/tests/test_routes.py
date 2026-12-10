@@ -1,8 +1,10 @@
 import os
 import io
+import base64
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
-from backend.main import app
+from backend.main import app, handler
 
 # Create a fake browser to hit the API
 client = TestClient(app)
@@ -40,10 +42,7 @@ def test_upload_success():
 # -----------------
 
 def test_rate_limiting():
-    headers = {
-        "X-API-Key": API_KEY,
-        "X-Forwarded-For": "192.168.1.100"
-        }
+    headers = {"X-API-Key": API_KEY}
 
     fake_file = ("files", ("dummy.csv", b"dummy", "text/csv"))
     
@@ -55,6 +54,42 @@ def test_rate_limiting():
     
     assert response.status_code == 429
     assert "Rate limit exceeded" in response.text
+
+def _function_url_event(source_ip: str, forwarded_for: str) -> dict:
+    # Lambda Function URL event, payload format 2.0
+    boundary = "testboundary"
+    body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="files"; filename="dummy.csv"\r\n'
+        "Content-Type: text/csv\r\n\r\ndummy\r\n"
+        f"--{boundary}--\r\n"
+    ).encode()
+    return {
+        "version": "2.0",
+        "rawPath": "/api/upload",
+        "rawQueryString": "",
+        "headers": {
+            "host": "example.lambda-url.eu-north-1.on.aws",
+            "x-api-key": API_KEY,
+            "x-forwarded-for": forwarded_for,
+            "content-type": f"multipart/form-data; boundary={boundary}",
+        },
+        "requestContext": {
+            "http": {"method": "POST", "path": "/api/upload", "sourceIp": source_ip, "protocol": "HTTP/1.1"},
+        },
+        "body": base64.b64encode(body).decode(),
+        "isBase64Encoded": True,
+    }
+
+def test_lambda_rate_limit_ignores_forwarded_for():
+    statuses = [handler(_function_url_event("203.0.113.7", f"10.0.0.{i}"), SimpleNamespace())["statusCode"] for i in range(4)]
+    assert statuses[3] == 429
+
+def test_lambda_rate_limit_is_per_source_ip():
+    for _ in range(4):
+        handler(_function_url_event("203.0.113.7", "1.1.1.1"), SimpleNamespace())
+    other = handler(_function_url_event("198.51.100.9", "1.1.1.1"), SimpleNamespace())
+    assert other["statusCode"] != 429
 
 # -------------
 # Test security

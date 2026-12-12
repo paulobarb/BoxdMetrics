@@ -12,7 +12,6 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 | Function URL over API Gateway | No extra cost, simpler CORS |
 | Container image over ZIP | Portability, easier dependency management |
 | OIDC over access keys | No long-lived AWS credentials in CI/CD |
-| On-demand DynamoDB | Pay per request instead of provisioned capacity |
 | Terraform over SAM/CDK | Every resource written out in plain HCL |
 
 ## Architecture
@@ -35,7 +34,7 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 │   │ │GitHub Actions can assume role via sts:AssumeRoleWithWebIdentity │ │   │
 │   │ └─────────────────────────────────────────────────────────────────┘ │   │
 │   │ ┌─────────────────────────────────────────────────────────────────┐ │   │
-│   │ │Lambda execution role: CloudWatch Logs, S3 Put/Get, DynamoDB R/W │ │   │
+│   │ │Lambda execution role: CloudWatch Logs only                      │ │   │
 │   │ └─────────────────────────────────────────────────────────────────┘ │   │
 │   └─────────────────────────────────────────────────────────────────────┘   │
 │                                                                             │
@@ -70,20 +69,6 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 │   └─────────────────────────────────────────────────────────────────────┘   │
 │                                                                             │
 │   ┌─────────────────────────────────────────────────────────────────────┐   │
-│   │                              Data Layer                             │   │
-│   │                                                                     │   │
-│   │   ┌───────────────────────┐           ┌─────────────────────────┐   │   │
-│   │   │  S3 Bucket            │           │  DynamoDB Table         │   │   │
-│   │   │  ──────────────       │           │  ─────────────────      │   │   │
-│   │   │  boxdmetrics-csv      │           │  boxdmetrics-stats      │   │   │
-│   │   │  uploads              │           │  ─────────────────      │   │   │
-│   │   │  • Default SSE-S3     │           │  • UserId (PK)          │   │   │
-│   │   │  • (not versioned)    │           │  • On-demand billing    │   │   │
-│   │   └───────────────────────┘           │  • No TTL yet           │   │   │
-│   │                                       └─────────────────────────┘   │   │
-│   └─────────────────────────────────────────────────────────────────────┘   │
-│                                                                             │
-│   ┌─────────────────────────────────────────────────────────────────────┐   │
 │   │                             Observability                           │   │
 │   │                                                                     │   │
 │   │              /aws/lambda/boxdmetrics-api-prod                       │   │
@@ -104,14 +89,12 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 | `aws_lambda_function.api` | Runs the API | 512 MB RAM, 30 s timeout, container image |
 | `aws_lambda_function_url.api_url` | HTTPS endpoint | CORS restricted to listed origins |
 
-### Data storage
+### Logs
 
-The S3 bucket and DynamoDB table exist for planned persistence. The current API doesn't write to them.
+The API stores no data: each CSV is processed in memory and discarded.
 
 | Resource | Purpose | Configuration |
 |----------|---------|---------------|
-| `aws_s3_bucket.csv_uploads` | Raw CSV storage | Default SSE-S3 encryption (applied by AWS), all public access blocked (`aws_s3_bucket_public_access_block.csv_uploads`), no versioning yet |
-| `aws_dynamodb_table.user_movie_stats` | Cached stats | On-demand billing, string partition key, AWS-owned encryption |
 | `aws_cloudwatch_log_group.api` | Execution logs | 7-day retention |
 
 ### Cost alerts (`cost.tf`)
@@ -140,8 +123,7 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 | `data.aws_iam_openid_connect_provider.github` | Lets GitHub Actions log in | Existing provider, looked up with a `data` source (not created here) |
 | `aws_iam_role.github_actions` | CI/CD deployment | Trust limited to the main branch |
 | `aws_iam_role_policy.github_actions_policy` | Deployment permissions | ECR and Lambda only |
-| `aws_iam_role.lambda_execution_role` | Lambda runtime | CloudWatch, S3, DynamoDB |
-| `aws_iam_policy.lambda_app_permissions` | App permissions | Only the bucket and table above |
+| `aws_iam_role.lambda_execution_role` | Lambda runtime | CloudWatch Logs only (`AWSLambdaBasicExecutionRole`) |
 
 ### Terraform state
 
@@ -156,8 +138,7 @@ The S3 bucket and DynamoDB table exist for planned persistence. The current API 
 |---------|----------|-------|
 | Lambda | $0.02 | Covered by the free tier |
 | CloudWatch Logs | $0.50 | 7-day retention |
-| DynamoDB | $0.00 | On-demand, almost no traffic |
-| S3 | $0.01 | Under 1 GB, few requests |
+| S3 | $0.01 | Terraform state bucket only |
 | ECR | $0.00 | One small image, free tier |
 | Data transfer | $0.02 | Outbound through the Function URL |
 | Total | ~$0.55 | Grows with usage |
@@ -271,8 +252,6 @@ async def verify_api_key(x_api_key: str | None = Header(None)):
 | Role | Allowed actions | Resource |
 |------|-----------------|----------|
 | `lambda_execution_role` (via `lambda_basic_execution`) | `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` | CloudWatch only |
-| `lambda_app_permissions` | `s3:PutObject`, `s3:GetObject` | The CSV bucket only |
-| `lambda_app_permissions` | `dynamodb:PutItem`, `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Query` | The stats table only |
 | `kill_switch` | `lambda:PutFunctionConcurrency`; `logs:CreateLogStream`, `logs:PutLogEvents` | The API function only; the kill-switch Lambda's own log group |
 
 The GitHub Actions role can only be assumed by workflows running on `main`. It can push and pull images in this environment's ECR repository and update the code of this one Lambda function. It has no IAM permissions and can't create or delete resources.
@@ -306,8 +285,7 @@ The frontend sends this key from the browser, so it is visible in the JavaScript
 
 Semgrep and Trivy scans of this directory flagged these, and they are still open:
 - ECR tags are mutable (`image_tag_mutability = "MUTABLE"`). The deploy pushes `:latest` every time, and an immutable repository would reject the second push. Trivy rule `AWS-0031` is ignored for this reason.
-- DynamoDB uses AWS-owned encryption, not a customer-managed KMS key.
-- The two S3 buckets use SSE-S3, not a customer-managed KMS key (about $1/month per key). Trivy rule `AWS-0132` is ignored for this reason.
+- The Terraform state bucket uses SSE-S3, not a customer-managed KMS key (about $1/month per key). Trivy rule `AWS-0132` is ignored for this reason.
 - The kill-switch SNS topic is unencrypted: CloudWatch alarms can't publish to a topic encrypted with the AWS-managed `alias/aws/sns` key, and a customer-managed key costs ~$1/month. Trivy rule `AWS-0095` is ignored for this reason.
 
 The gaps in the application and the pipeline are listed in the [main README](../../README.md#known-gaps).
@@ -329,7 +307,7 @@ The workflow has no AWS credentials and no `id-token: write`. It does not run `t
 
 | File | Purpose | Main resources |
 |------|---------|----------------|
-| `main.tf` | Core infrastructure | Lambda, ECR, S3, DynamoDB, IAM roles |
+| `main.tf` | Core infrastructure | Lambda, ECR, state bucket, IAM roles |
 | `cost.tf` | Cost alerts | Budget, Cost Anomaly subscription |
 | `oidc.tf` | GitHub Actions trust | OIDC provider lookup, GitHub Actions role and policy |
 | `providers.tf` | AWS configuration | eu-north-1, provider versions |

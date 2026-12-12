@@ -49,7 +49,6 @@ The `infra/` directory holds two versions of the infrastructure.
 
 ```hcl
 # resources: Lambda, ECR, IAM, CloudWatch
-# also provisioned for upcoming persistence: S3 (CSV uploads), DynamoDB (stats)
 # cost: ~$0.55/month (estimate)
 # cold start: ~10 s observed (not formally measured yet)
 ```
@@ -151,7 +150,7 @@ The key blocks requests from anyone who hasn't copied it from the app. It doesn'
 What limits abuse today:
 - 3 requests per minute per client. In production the limiter identifies the client by the source IP AWS hands to Lambda (`requestContext.http.sourceIp`), which the client can't set. The counter also lives in each Lambda instance's memory, so it resets on cold starts and isn't shared between instances. Someone with many IPs still gets 3 requests per minute per IP; the kill switch (see infra/terraform/README.md) is the ceiling for that.
 - 2 MB file size limit.
-- No data is stored. Each uploaded CSV is processed in memory and discarded; nothing is written to S3 or DynamoDB yet.
+- No data is stored. Each uploaded CSV is processed in memory and discarded.
 
 To make the key a real secret, the frontend would need to call a server-side proxy (for example a Vercel function) that adds the key, so it never reaches the browser.
 
@@ -164,7 +163,7 @@ These are open, most of them found by a Semgrep scan:
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
 - The alarm notifies only on the transition into ALARM. If the kill-switch invocation is lost (dropped after the 6-hour async retry window, or failing), the alarm stays in ALARM and does not fire again. The email from that first transition is the warning. There is no dead-letter queue.
 - The kill switch Lambda shares the account's 10 concurrent executions with the API (reserved concurrency is impossible at that quota), so a flood can delay it. SNS invokes Lambda asynchronously, so a throttled kill-switch invocation waits in Lambda's async queue and is retried for up to 6 hours. The fix is a concurrency quota increase, then reserved concurrency for both functions.
-- ECR tags are mutable, and DynamoDB and the S3 buckets have no customer-managed KMS key (see the [Terraform README](infra/terraform/README.md#known-gaps)).
+- ECR tags are mutable, and the Terraform state bucket has no customer-managed KMS key (see the [Terraform README](infra/terraform/README.md#known-gaps)).
 
 ## Tests
 

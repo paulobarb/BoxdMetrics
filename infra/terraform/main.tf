@@ -63,33 +63,6 @@ resource "aws_s3_bucket_public_access_block" "terraform_state" {
   restrict_public_buckets = true
 }
 
-# ==============
-# == App Data ==
-# ==============
-
-resource "aws_s3_bucket" "csv_uploads" {
-  bucket = "${var.project_name}-csv-uploads-${var.environment}-${random_id.suffix.hex}"
-}
-
-resource "aws_s3_bucket_public_access_block" "csv_uploads" {
-  bucket                  = aws_s3_bucket.csv_uploads.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_dynamodb_table" "user_movie_stats" {
-  name         = "${var.project_name}-stats-${var.environment}"
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "UserId"
-
-  attribute {
-    name = "UserId"
-    type = "S"
-  }
-}
-
 resource "random_id" "suffix" {
   byte_length = 4
 }
@@ -169,38 +142,4 @@ resource "aws_iam_role" "lambda_execution_role" {
 resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
   role       = aws_iam_role.lambda_execution_role.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-}
-
-resource "aws_iam_policy" "lambda_app_permissions" {
-  name        = "${var.project_name}-app-permissions-${var.environment}"
-  description = "Allow Lambda to access App Data"
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Action = [
-        "s3:PutObject",
-        "s3:GetObject"
-      ]
-      Effect = "Allow"
-      Resource = [
-        "${aws_s3_bucket.csv_uploads.arn}/*"
-      ]
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "dynamodb:PutItem",
-          "dynamodb:GetItem",
-          "dynamodb:UpdateItem",
-          "dynamodb:Query"
-        ]
-        Resource = aws_dynamodb_table.user_movie_stats.arn
-    }]
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "lambda_app_attach" {
-  role       = aws_iam_role.lambda_execution_role.name
-  policy_arn = aws_iam_policy.lambda_app_permissions.arn
 }

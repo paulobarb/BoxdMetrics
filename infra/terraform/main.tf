@@ -94,6 +94,11 @@ resource "aws_lambda_function" "api" {
       ENVIRONMENT    = var.environment
     }
   }
+
+  # CI deploys the code with the commit SHA tag (backend.yml); :latest is only used on create
+  lifecycle {
+    ignore_changes = [image_uri]
+  }
 }
 
 # =========================

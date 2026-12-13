@@ -203,6 +203,7 @@ GitHub push
 ```
 
 - Every image is also tagged with its commit SHA, so an older version can be redeployed. The tags are mutable, though, so `latest` (and in principle a SHA tag) can be overwritten.
+- CI points the Lambda at the SHA tag. Terraform sets `:latest` only when it creates the function and ignores `image_uri` after that (`lifecycle.ignore_changes`), so a `terraform apply` never rolls back a deploy.
 - The deploy only runs if every security check passes.
 - CI logs in through OIDC; no AWS credentials are stored in the repository.
 

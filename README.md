@@ -51,7 +51,10 @@ The `infra/` directory holds two versions of the infrastructure.
 # resources: Lambda, ECR, IAM, CloudWatch
 # cost: ~$0.55/month (estimate)
 # cold start: ~10 s observed (not formally measured yet)
+# rebuild from scratch: ~1 min 21 s of machine time, tested 2026-12-13
 ```
+
+The whole app can be destroyed and recreated from the Terraform code. The steps and timings are in [Rebuild from scratch](infra/terraform/README.md#rebuild-from-scratch).
 
 - The Function URL only accepts CORS requests from the Vercel origin and two localhost ports.
 - Lambda memory is set to 512 MB.

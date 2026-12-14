@@ -207,6 +207,56 @@ GitHub push
 - The deploy only runs if every security check passes.
 - CI logs in through OIDC; no AWS credentials are stored in the repository.
 
+## Rebuild from scratch
+
+Tested on 2026-12-13: everything except the state bucket and the GitHub Actions role was destroyed and recreated from this code.
+
+| Step | Machine time |
+|------|--------------|
+| 1. `terraform apply` of ECR only | ~1 s |
+| 2. Build and push the first image (build cached, mostly upload) | 31.5 s |
+| 3. `terraform apply` of everything else (17 resources) | 39.9 s |
+| 4. Vercel redeploy with the new Function URL | 9 s |
+| **Total** | **~1 min 21 s** |
+
+These are the times the tools took to run. Reading plans, typing commands and confirming the email took longer.
+
+Why it takes two applies: the Lambda uses `<ecr>:latest`, and a new ECR repository is empty (`force_delete` removes the images on destroy). A single apply fails when it creates the Lambda, and CI can't fill the gap because `update-function-code` needs the function to exist.
+
+```bash
+cd infra/terraform
+
+# Destroy the app. A plain `terraform destroy` fails: the state bucket has prevent_destroy.
+# Dependent resources (Function URL, alarm, subscriptions, the GitHub Actions policy...) go with these.
+terraform destroy \
+  -target=aws_ecr_repository.api -target=aws_lambda_function.api \
+  -target=aws_iam_role.lambda_execution_role -target=aws_cloudwatch_log_group.api \
+  -target=aws_lambda_function.kill_switch -target=aws_iam_role.kill_switch \
+  -target=aws_cloudwatch_log_group.kill_switch -target=aws_sns_topic.kill_switch \
+  -target=aws_budgets_budget.monthly -target=aws_ce_anomaly_subscription.daily
+
+# 1. ECR first
+terraform apply -target=aws_ecr_repository.api -target=aws_ecr_lifecycle_policy.api
+
+# 2. First image (same build flags as CI; needs docker buildx)
+REPO_URL=$(terraform output -raw ecr_repository_url)
+aws ecr get-login-password --region eu-north-1 \
+  | docker login --username AWS --password-stdin ${REPO_URL%%/*}
+docker build --provenance=false --sbom=false --platform linux/amd64 \
+  -f ../../src/backend/Dockerfile.aws -t ${REPO_URL}:latest ../../src/backend
+docker push ${REPO_URL}:latest
+
+# 3. Everything else
+terraform plan -out=tfplan && terraform apply tfplan && rm tfplan
+```
+
+Manual steps that remain:
+
+- Set `VITE_API_URL` in Vercel to `<live_api_url>api/upload` and redeploy. The Function URL changes on every rebuild.
+- Confirm the SNS subscription email, or the kill-switch alerts never arrive.
+- CloudWatch logs from before the rebuild are lost.
+- The app is down from the destroy until the Vercel redeploy.
+
 ## Security
 
 ### Function URL and CORS

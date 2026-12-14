@@ -10,7 +10,7 @@ Live demo: [boxd-metrics.vercel.app](https://boxd-metrics.vercel.app)
 
 ## Overview
 
-Every push or pull request to `main` that touches the backend runs Ruff linting and four security checks in GitHub Actions (Gitleaks, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side, and every pull request that changes it runs fmt, validate, tflint, a Trivy config scan, and Ruff and Bandit on the kill-switch Lambda (`terraform.yml`). Every pull request that changes the frontend runs `npm ci`, ESLint and a Vite build (`frontend.yml`).
+Every push or pull request to `main` that touches the backend runs Ruff linting and four security checks in GitHub Actions (Gitleaks, Bandit, pip-audit and Trivy). On a push, if they all pass, the pipeline pushes the container image to ECR and points the Lambda function at it. Terraform defines the AWS side, and every pull request that changes it runs fmt, validate, tflint, a Trivy config scan, and Ruff and Bandit on the kill-switch Lambda (`terraform.yml`). If those pass, it runs `terraform plan` against the real infrastructure with a read-only role and posts the result as a comment on the pull request. Every pull request that changes the frontend runs `npm ci`, ESLint and a Vite build (`frontend.yml`).
 
 - The backend runs on Lambda, which should cost about $0.55/month at current traffic (estimate). The ECS Fargate version it replaced cost $20 or more.
 - GitHub Actions logs in to AWS through OIDC, so no AWS keys are stored in the repository or in GitHub secrets.
@@ -36,7 +36,7 @@ Every push or pull request to `main` that touches the backend runs Ruff linting 
 | Secrets | Gitleaks | Secret detection in CI |
 | Dependencies | pip-audit | Known CVEs in Python dependencies |
 | Images | Trivy | OS and library vulnerabilities in the built image |
-| IaC | Terraform, tflint, Trivy | Version-controlled infrastructure. `terraform.yml` runs fmt, validate, tflint, a Trivy config scan, and Ruff and Bandit on the kill-switch Lambda on every PR that touches `infra/terraform/`, with no AWS credentials |
+| IaC | Terraform, tflint, Trivy | Version-controlled infrastructure. `terraform.yml` runs fmt, validate, tflint, a Trivy config scan, and Ruff and Bandit on the kill-switch Lambda on every PR that touches `infra/terraform/`, with no AWS credentials. A second job then runs `terraform plan` with a read-only OIDC role and posts it as a PR comment |
 | Frontend CI | ESLint, Vite | `frontend.yml` runs `npm ci`, lint and build on every PR that touches `src/frontend/`, with no secrets |
 | Auth | AWS IAM + OIDC | Federated identity for CI |
 | Monitoring | CloudWatch Logs (prod), Prometheus + Grafana (local) | Invocations alarm triggers a kill switch; budget and anomaly email alerts |
@@ -140,7 +140,8 @@ Docker Compose loads two dashboards:
 │  Mitigation: Pandas strict column validation, size limits (2MB max)         │
 │                                                                             │
 │  Threat: IAM privilege escalation                                           │
-│  Mitigation: Least-privilege roles, OIDC trust limited to the main branch   │
+│  Mitigation: Least-privilege roles. The deploy role trusts only `main`;     │
+│  the PR plan role is read-only                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -166,7 +167,7 @@ These are open, most of them found by a Semgrep scan:
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
 - The alarm notifies only on the transition into ALARM. If the kill-switch invocation is lost (dropped after the 6-hour async retry window, or failing), the alarm stays in ALARM and does not fire again. The email from that first transition is the warning. There is no dead-letter queue.
 - The kill switch Lambda shares the account's 10 concurrent executions with the API (reserved concurrency is impossible at that quota), so a flood can delay it. SNS invokes Lambda asynchronously, so a throttled kill-switch invocation waits in Lambda's async queue and is retried for up to 6 hours. The fix is a concurrency quota increase, then reserved concurrency for both functions.
-- ECR tags are mutable, and the Terraform state bucket has no customer-managed KMS key (see the [Terraform README](infra/terraform/README.md#known-gaps)).
+- ECR tags are mutable, the Terraform state bucket has no customer-managed KMS key, and the PR plan role uses the broad `ReadOnlyAccess` policy (see the [Terraform README](infra/terraform/README.md#known-gaps)).
 
 ## Tests
 
@@ -216,7 +217,7 @@ BoxdMetrics/
 │       └── grafana/                # Provisioning and JSON dashboards
 ├── .github/workflows/
 │   ├── backend.yml                 # CI/CD pipeline
-│   ├── terraform.yml               # Terraform checks (no AWS credentials)
+│   ├── terraform.yml               # Terraform checks, plan comment on PRs
 │   └── frontend.yml                # Frontend lint and build
 ├── docker-compose.yaml             # Local orchestration
 └── README.md

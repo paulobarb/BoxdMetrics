@@ -1,6 +1,7 @@
 name: Terraform
 
 on:
+  # Every PR to main runs; the `changes` job decides if Terraform jobs do
   pull_request:
     branches:
       - main
@@ -12,10 +13,17 @@ on:
       - '.github/workflows/terraform.yml'
   workflow_dispatch:
 
+# Default for all jobs: read the repo only. Jobs that need more ask for it
 permissions:
   contents: read
 
+env:
+  AWS_REGION: eu-north-1
+
 jobs:
+  # Tells the other jobs if this PR touches Terraform files.
+  # The jobs are gated with `if:` instead of a workflow `paths:` filter,
+  # so a required check is skipped (passes) instead of staying pending
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -33,6 +41,7 @@ jobs:
               - 'infra/terraform/**'
               - '.github/workflows/terraform.yml'
 
+  # Static checks, no AWS access: format, validate, lint, security scan
   terraform-checks:
     runs-on: ubuntu-latest
     needs: changes
@@ -63,6 +72,7 @@ jobs:
         run: terraform fmt -check -recursive
 
       - name: Terraform init
+        # -backend=false: no state needed, so no AWS credentials needed
         run: terraform init -backend=false -input=false -lockfile=readonly
 
       - name: Terraform validate
@@ -90,3 +100,92 @@ jobs:
           exit-code: '1'
           trivyignores: infra/terraform/.trivyignore
           version: v0.77.0
+
+  # Plans against the real AWS state and posts the result as a PR comment
+  terraform-plan:
+    runs-on: ubuntu-latest
+    needs: [changes, terraform-checks]
+    # Fork PRs get no OIDC token or secrets, so skip them
+    if: >-
+      github.event_name == 'pull_request' &&
+      needs.changes.outputs.terraform == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      id-token: write       # get the OIDC token to log in to AWS
+      contents: read
+      pull-requests: write  # post the plan comment
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - name: Run checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.15.9
+          terraform_wrapper: false
+
+      # OIDC login, no keys. This role is read-only and only trusts PRs (oidc.tf)
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          audience: sts.amazonaws.com
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/GitHub_Actions_Plan_Role
+
+      - name: Terraform init
+        # Real S3 backend this time: the plan needs the current state
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Terraform plan
+        id: plan
+        # Same values as terraform.tfvars (gitignored). Terraform reads TF_VAR_<name>,
+        # so the names on the left must match variables.tf exactly
+        env:
+          TF_VAR_api_secret_key: ${{ secrets.TF_VAR_API_SECRET_KEY }}
+          TF_VAR_alert_email: ${{ secrets.TF_VAR_ALERT_EMAIL }}
+          TF_VAR_cost_anomaly_monitor_arn: ${{ secrets.TF_VAR_COST_ANOMALY_MONITOR_ARN }}
+        run: |
+          # Exit codes: 0 no changes, 1 error, 2 changes. GitHub runs bash -e,
+          # so turn that off and save the code for the next steps
+          set +e
+          # -lock=false: never write the lock file, the role stays read-only
+          terraform plan -lock=false -no-color -input=false -detailed-exitcode > plan.txt 2>&1
+          echo "exitcode=$?" >> "$GITHUB_OUTPUT"
+
+      # always(): post the comment even if the plan failed
+      - name: Comment plan on PR
+        if: always()
+        # Values go in through env, not ${{ }} inside run, so they can't inject shell code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EXITCODE" = "1" ]; then status="[ERROR] Plan failed"; else status="[SUCCESS] Plan succeeded"; fi
+
+          # Build comment.md: summary line, then the full plan in a collapsible block
+          {
+            echo "### Terraform plan: $status"
+            echo
+            grep -E '^(Plan:|No changes\.|Error:)' plan.txt
+            echo
+            echo "<details><summary>Full plan</summary>"
+            echo
+            echo '```diff'
+            # Hide the account ID (public repo) and stay under GitHub's 65,536-char comment limit
+            sed "s/${AWS_ACCOUNT_ID}/***/g" plan.txt | head -c 60000
+            echo '```'
+            echo "</details>"
+          } > comment.md
+
+          # Edit the bot's last comment instead of adding a new one on each push
+          gh pr comment "$PR" --body-file comment.md --edit-last --create-if-none
+
+      # set +e swallowed the error above, so fail the job here (changes, exit 2, are fine)
+      - name: Fail on plan error
+        if: steps.plan.outputs.exitcode == '1'
+        run: exit 1

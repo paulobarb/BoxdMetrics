@@ -11,7 +11,7 @@ Upload a Letterboxd CSV export, get viewing stats. Portfolio project for junior 
 
 - **Backend:** FastAPI + Pandas (`src/backend`), runs on AWS Lambda via Mangum (`main.handler`). Rate limiting with slowapi (Redis locally, in-memory on Lambda).
 - **Frontend:** React 19 + Vite (`src/frontend`), deployed on Vercel. The `VITE_API_KEY` ships in the bundle, so treat it as public.
-- **Infra:** Terraform in `infra/terraform` (Lambda, ECR, IAM, CloudWatch, S3, DynamoDB), region `eu-north-1`. `infra/terraform-legacy` is the old ECS Fargate version, for reference only. Don't change it.
+- **Infra:** Terraform in `infra/terraform` (Lambda, ECR, IAM, CloudWatch, SNS, Budgets; S3 only for the Terraform state), region `eu-north-1`. `infra/terraform-legacy` is the old ECS Fargate version, for reference only. Don't change it.
 - **CI/CD:** `.github/workflows/backend.yml`: Ruff, Bandit, pip-audit and Gitleaks, then pytest, a Docker build (`Dockerfile.aws`) and Trivy, then a push to ECR and a Lambda update (on push to `main` only). AWS auth is OIDC only, with no access keys.
 - **Local monitoring:** Prometheus + Grafana via Docker Compose (`infra/monitoring`).
 

@@ -152,8 +152,15 @@ jobs:
           # so turn that off and save the code for the next steps
           set +e
           # -lock=false: never write the lock file, the role stays read-only
-          terraform plan -lock=false -no-color -input=false -detailed-exitcode > plan.txt 2>&1
-          echo "exitcode=$?" >> "$GITHUB_OUTPUT"
+          terraform plan -lock=false -no-color -input=false -detailed-exitcode -out=tfplan > plan.txt 2>&1
+          # $? changes after every command, so keep the plan's code in a variable
+          code=$?
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          # show prints only the changes, without the refresh lines. On an error
+          # (code 1) there is no tfplan, so plan.txt keeps the error message
+          if [ "$code" -ne 1 ]; then
+            terraform show -no-color tfplan > plan.txt
+          fi
 
       # always(): post the comment even if the plan failed
       - name: Comment plan on PR

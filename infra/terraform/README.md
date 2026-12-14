@@ -25,7 +25,7 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 │   │  ┌─────────────────────┐      ┌─────────────────────────────────┐   │   │
 │   │  │  GitHub OIDC        │      │  GitHub Actions Role            │   │   │
 │   │  │  (Federated Trust)  │─────▶│  • ECR push/pull                │   │   │
-│   │  │  main branch only   │      │  • Lambda update-code           │   │   │
+│   │  │  deploy: main only  │      │  • Lambda update-code           │   │   │
 │   │  └─────────────────────┘      │  • No IAM permissions           │   │   │
 │   │         │                     └─────────────────────────────────┘   │   │
 │   │         │  No AWS credentials in GitHub                             │   │
@@ -123,6 +123,8 @@ The API stores no data: each CSV is processed in memory and discarded.
 | `data.aws_iam_openid_connect_provider.github` | Lets GitHub Actions log in | Existing provider, looked up with a `data` source (not created here) |
 | `aws_iam_role.github_actions` | CI/CD deployment | Trust limited to the main branch |
 | `aws_iam_role_policy.github_actions_policy` | Deployment permissions | ECR and Lambda only |
+| `aws_iam_role.github_readonly` | `terraform plan` on PRs (`GitHub_Actions_Plan_Role`) | Trust limited to `pull_request` events of this repo |
+| `aws_iam_role_policy_attachment.github_readonly_policy` | Plan permissions | AWS-managed `ReadOnlyAccess` |
 | `aws_iam_role.lambda_execution_role` | Lambda runtime | CloudWatch Logs only (`AWSLambdaBasicExecutionRole`) |
 
 ### Terraform state
@@ -336,6 +338,8 @@ The frontend sends this key from the browser, so it is visible in the JavaScript
 
 Semgrep and Trivy scans of this directory flagged these, and they are still open:
 - ECR tags are mutable (`image_tag_mutability = "MUTABLE"`). The deploy pushes `:latest` every time, and an immutable repository would reject the second push. Trivy rule `AWS-0031` is ignored for this reason.
+- The PR plan role uses the AWS-managed `ReadOnlyAccess` policy. It is broader than the plan needs, and it can read the state, which holds the API key. A custom policy would break the plan every time a new resource type is added.
+- Pull requests from forks get no plan: GitHub gives them no OIDC token and no secrets, so the job is skipped.
 - The Terraform state bucket uses SSE-S3, not a customer-managed KMS key (about $1/month per key). Trivy rule `AWS-0132` is ignored for this reason.
 - The kill-switch SNS topic is unencrypted: CloudWatch alarms can't publish to a topic encrypted with the AWS-managed `alias/aws/sns` key, and a customer-managed key costs ~$1/month. Trivy rule `AWS-0095` is ignored for this reason.
 
@@ -343,7 +347,11 @@ The gaps in the application and the pipeline are listed in the [main README](../
 
 ## CI checks
 
-`.github/workflows/terraform.yml` runs on every pull request to `main`. A `changes` job decides whether `infra/terraform/**` or the workflow file itself was touched, and `terraform-checks` runs only if it was. A skipped job counts as passed, so the check can be required without blocking other PRs. The job runs, in `infra/terraform`:
+`.github/workflows/terraform.yml` runs on every pull request to `main`. A `changes` job decides whether `infra/terraform/**` or the workflow file itself was touched, and the other two jobs run only if it was. A skipped job counts as passed, so the check can be required without blocking other PRs.
+
+### Checks job
+
+`terraform-checks` runs, in `infra/terraform`:
 
 1. Ruff 0.15.6 and Bandit on `kill_switch/`. That Lambda is deployed by Terraform, not by `backend.yml`, so it is linted here.
 2. `terraform fmt -check -recursive`
@@ -352,7 +360,18 @@ The gaps in the application and the pipeline are listed in the [main README](../
 5. `tflint --init` and `tflint --format compact`
 6. Trivy config scan, `HIGH` and `CRITICAL`, with `.trivyignore`
 
-The workflow has no AWS credentials and no `id-token: write`. It does not run `terraform plan`, because that needs the state, the secrets and an OIDC role that trusts more than `main`.
+This job has no AWS credentials and no `id-token: write`.
+
+### Plan job
+
+`terraform-plan` runs only on pull requests, after `terraform-checks` passes, and not on PRs from forks. It:
+
+1. Logs in through OIDC as `GitHub_Actions_Plan_Role`, a read-only role that only trusts `pull_request` events. The deploy role still trusts only `main`, so a PR can't push an image or change the Lambda.
+2. Runs `terraform init` with the real S3 backend, then `terraform plan -lock=false -detailed-exitcode -out=tfplan`. `-lock=false` means the role never writes to the state bucket.
+3. Takes the three variables without defaults (`api_secret_key`, `alert_email`, `cost_anomaly_monitor_arn`) from the GitHub secrets `TF_VAR_API_SECRET_KEY`, `TF_VAR_ALERT_EMAIL` and `TF_VAR_COST_ANOMALY_MONITOR_ARN`. These are a second copy of `terraform.tfvars`: when a value changes, update both, or the plan shows a false change.
+4. Posts one comment on the PR, edited on each push (`gh pr comment --edit-last`): the summary line, then the output of `terraform show` (changes only, no refresh lines) inside a collapsible block. The account ID is replaced with `***`, and the plan is cut at 60,000 characters.
+
+Exit code 2 (changes) passes. Only exit code 1 (an error) fails the job, after the comment with the error is posted.
 
 ## Files
 
@@ -360,7 +379,7 @@ The workflow has no AWS credentials and no `id-token: write`. It does not run `t
 |------|---------|----------------|
 | `main.tf` | Core infrastructure | Lambda, ECR, state bucket, IAM roles |
 | `cost.tf` | Cost alerts | Budget, Cost Anomaly subscription |
-| `oidc.tf` | GitHub Actions trust | OIDC provider lookup, GitHub Actions role and policy |
+| `oidc.tf` | GitHub Actions trust | OIDC provider lookup, deploy role and policy, read-only plan role |
 | `providers.tf` | AWS configuration | eu-north-1, provider versions |
 | `.tflint.hcl` | tflint config | `terraform` (recommended preset) and `aws` 0.50.0 plugins |
 | `.trivyignore` | Accepted Trivy findings | `AWS-0031`, `AWS-0095` and `AWS-0132`, each with its reason (see Known gaps) |

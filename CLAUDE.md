@@ -45,7 +45,7 @@ cd infra/terraform && terraform fmt -check && terraform validate
 - **Terraform:** never run `terraform apply` or `destroy`, or touch state. `plan` only, and only if I ask. The AWS budget is tight (free credits), so flag any change that adds cost.
 - **Secrets:** never write real keys, tokens or ARNs with account IDs into files. `dev_secret_123` is a local-dev placeholder only. Secrets go in GitHub Secrets or `terraform.tfvars` (gitignored).
 - **Dependencies:** add runtime deps to `requirements.txt` **and** regenerate `requirements-lock.txt` (the Docker images install from the lock file).
-- **Docs:** when behaviour changes, update the matching README (root, `infra/terraform`, `infra/monitoring`) and the "Known gaps" list in the same PR.
+- **Docs:** when behaviour changes, update the matching README (root, `infra/terraform`, `infra/monitoring`) and the "Known gaps" list in `docs/SECURITY.md` in the same PR.
 - **Explain, don't just do:** I'm learning. For non-obvious changes, explain the why in a sentence or two.
 
 ## Gotchas

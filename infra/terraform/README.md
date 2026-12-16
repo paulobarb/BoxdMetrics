@@ -282,7 +282,7 @@ resource "aws_lambda_function_url" "api_url" {
 }
 ```
 
-CORS only controls what a browser lets a web page do. A page on another site can't read the API's responses, but a request sent with `curl` or a script, or any request that skips the preflight, still reaches Lambda and is billed. The rate limit and the API key below are the only other checks, and neither stops a determined caller (see [API key](../../README.md#api-key-not-a-secret) in the main README).
+CORS only controls what a browser lets a web page do. A page on another site can't read the API's responses, but a request sent with `curl` or a script, or any request that skips the preflight, still reaches Lambda and is billed. The rate limit and the API key below are the only other checks, and neither stops a determined caller (see [API key](../../docs/SECURITY.md#api-key-not-a-secret)).
 
 ### Application (FastAPI)
 
@@ -332,7 +332,7 @@ variable "api_secret_key" {
 
 `api_secret_key` is marked `sensitive = true`, so Terraform hides it in plan output, and it reaches the function as a Lambda environment variable. FastAPI checks it on every request. The app must never log it or return it in an error message.
 
-The frontend sends this key from the browser, so it is visible in the JavaScript bundle and is not a real secret. See [API key](../../README.md#api-key-not-a-secret) in the main README.
+The frontend sends this key from the browser, so it is visible in the JavaScript bundle and is not a real secret. See [API key](../../docs/SECURITY.md#api-key-not-a-secret).
 
 ### Known gaps
 
@@ -343,7 +343,7 @@ Semgrep and Trivy scans of this directory flagged these, and they are still open
 - The Terraform state bucket uses SSE-S3, not a customer-managed KMS key (about $1/month per key). Trivy rule `AWS-0132` is ignored for this reason.
 - The kill-switch SNS topic is unencrypted: CloudWatch alarms can't publish to a topic encrypted with the AWS-managed `alias/aws/sns` key, and a customer-managed key costs ~$1/month. Trivy rule `AWS-0095` is ignored for this reason.
 
-The gaps in the application and the pipeline are listed in the [main README](../../README.md#known-gaps).
+The gaps in the application and the pipeline are listed in the [security doc](../../docs/SECURITY.md#known-gaps).
 
 ## CI checks
 

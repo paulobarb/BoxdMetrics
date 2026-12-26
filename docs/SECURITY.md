@@ -12,7 +12,7 @@ The app handles three CSV files from a Letterboxd export (`watched.csv`, `rating
 | Container escape | Lambda isolation, a least-privilege execution role, and Trivy for image CVEs | `infra/terraform/main.tf`, `.github/workflows/backend.yml` |
 | DDoS or billing attack | CORS limited to the Vercel origin (plus two localhost ports), [rate limiting](#rate-limiting), a budget alert and a kill switch | `infra/terraform/main.tf`, `cost.tf`, `kill_switch.tf` |
 | Malformed or oversized CSV | 2 MB limit per file, required columns checked (a missing column currently returns a generic 500, see [known gaps](#known-gaps)), values parsed with `errors="coerce"` | `src/backend/api/routes.py`, `src/backend/services/etl_letterboxd.py` |
-| IAM privilege escalation | The deploy role trusts only `main` and can only push to one ECR repo and update one Lambda. The PR plan role is read-only. The apply role trusts only the `production` GitHub Environment, which needs a manual approval, and has no IAM write rights, so it can't escalate | `infra/terraform/oidc.tf` |
+| IAM privilege escalation | The deploy role trusts only `main` and can only push to one ECR repo and update one Lambda. The PR plan role is read-only. The apply role trusts only the `terraform` GitHub Environment, which needs a manual approval, and has no IAM write rights, so it can't escalate | `infra/terraform/oidc.tf` |
 
 ## API key (not a secret)
 

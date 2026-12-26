@@ -127,7 +127,7 @@ resource "aws_iam_role_policy_attachment" "github_readonly_policy" {
 # == GitHub Actions Apply IAM Role ==
 # ===================================
 # Apply role, used by terraform.yml after a merge to main. Trusts only jobs
-# in the "production" GitHub Environment, which needs a manual approval
+# in the "terraform" GitHub Environment, which needs a manual approval
 resource "aws_iam_role" "github_apply" {
   name = "GitHub_Actions_Apply_Role"
 
@@ -144,7 +144,7 @@ resource "aws_iam_role" "github_apply" {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
             # A job with `environment:` gets this sub instead of the branch one
-            "token.actions.githubusercontent.com:sub" = "repo:paulobarb/BoxdMetrics:environment:production"
+            "token.actions.githubusercontent.com:sub" = "repo:paulobarb/BoxdMetrics:environment:terraform"
           }
         }
       }

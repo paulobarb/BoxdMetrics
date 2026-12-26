@@ -22,7 +22,7 @@ Three GitHub Actions workflows, all with third-party actions pinned by commit SH
 | Workflow | Runs on | Steps | AWS access |
 |----------|---------|-------|------------|
 | `backend.yml` | PRs and pushes to `main` that touch `src/backend/` | Ruff, Bandit, pip-audit, Gitleaks, then pytest, a Docker build and a Trivy image scan. On push to `main` only: push to ECR and update the Lambda | Push to `main` only, through the OIDC deploy role |
-| `terraform.yml` | PRs and pushes to `main` that touch `infra/terraform/` | fmt, validate, tflint, Trivy config scan, Ruff and Bandit on the kill-switch Lambda. On PRs: `terraform plan`, posted as a PR comment with the account ID masked. On push to `main`: `terraform apply`, after a manual approval | Read-only OIDC role on PRs; apply role on `main`, only inside the `production` Environment |
+| `terraform.yml` | PRs and pushes to `main` that touch `infra/terraform/` | fmt, validate, tflint, Trivy config scan, Ruff and Bandit on the kill-switch Lambda. On PRs: `terraform plan`, posted as a PR comment with the account ID masked. On push to `main`: `terraform apply`, after a manual approval | Read-only OIDC role on PRs; apply role on `main`, only inside the `terraform` Environment |
 | `frontend.yml` | PRs and pushes to `main` that touch `src/frontend/` | `npm ci`, ESLint, Vite build | None |
 
 Each workflow starts with a `changes` job, and the other jobs run only if their files changed (an `if:` gate). A workflow-level `paths:` filter would leave required checks pending forever on PRs that don't touch those files. With the gate, the jobs are skipped, and a skipped job counts as passed.

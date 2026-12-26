@@ -125,7 +125,7 @@ The API stores no data: each CSV is processed in memory and discarded.
 | `aws_iam_role_policy.github_actions_policy` | Deployment permissions | ECR and Lambda only |
 | `aws_iam_role.github_readonly` | `terraform plan` on PRs (`GitHub_Actions_Plan_Role`) | Trust limited to `pull_request` events of this repo |
 | `aws_iam_role_policy_attachment.github_readonly_policy` | Plan permissions | AWS-managed `ReadOnlyAccess` |
-| `aws_iam_role.github_apply` | `terraform apply` after a merge to `main` (`GitHub_Actions_Apply_Role`) | Trust limited to jobs in the `production` GitHub Environment of this repo |
+| `aws_iam_role.github_apply` | `terraform apply` after a merge to `main` (`GitHub_Actions_Apply_Role`) | Trust limited to jobs in the `terraform` GitHub Environment of this repo |
 | `aws_iam_role_policy_attachment.github_apply_read` | Apply reads (refresh) | AWS-managed `ReadOnlyAccess` |
 | `aws_iam_role_policy.github_apply_write` | Apply writes | Only the actions this config uses, on `boxdmetrics-*` names and the state file. No IAM writes, only `iam:PassRole` for the two Lambda roles |
 | `aws_iam_role.lambda_execution_role` | Lambda runtime | CloudWatch Logs only (`AWSLambdaBasicExecutionRole`) |
@@ -378,9 +378,9 @@ Exit code 2 (changes) passes. Only exit code 1 (an error) fails the job, after t
 
 ### Apply job
 
-`terraform-apply` runs only on a push to `main`, after `terraform-checks` passes. It uses the `production` GitHub Environment, so it waits until a reviewer approves it in the Actions tab. Then it:
+`terraform-apply` runs only on a push to `main`, after `terraform-checks` passes. It uses the `terraform` GitHub Environment (not `Production`, which Vercel created for its own deployments), so it waits until a reviewer approves it in the Actions tab. Then it:
 
-1. Logs in through OIDC as `GitHub_Actions_Apply_Role`. A job with `environment:` gets the OIDC subject `repo:paulobarb/BoxdMetrics:environment:production`, and that is the only subject the role trusts. The deploy and plan roles can't be used here, and this role can't be used outside the Environment.
+1. Logs in through OIDC as `GitHub_Actions_Apply_Role`. A job with `environment:` gets the OIDC subject `repo:paulobarb/BoxdMetrics:environment:terraform`, and that is the only subject the role trusts. The deploy and plan roles can't be used here, and this role can't be used outside the Environment.
 2. Runs `terraform plan -out=tfplan`, then `terraform apply tfplan`, in the same job, with the lock on. A saved plan holds the API key in plain text, so it is never uploaded as an artifact.
 3. Uses `concurrency: terraform-apply`, so two merges apply one after the other.
 
@@ -391,7 +391,7 @@ The role reads everything (`ReadOnlyAccess`, same as the plan role) but writes o
 
 The apply job plans again on `main`, so if AWS or `main` changed after the PR comment, the plan it applies can differ. Read the plan in the job log; the approval comes before it, so if the log shows something unexpected, revert on `main`.
 
-The Environment is set up once, in GitHub (repo Settings → Environments → `production`): required reviewer = the repo owner, deployment branches = `main` only. The role is created once by hand with `terraform apply` from a laptop, like the plan role.
+The Environment is set up once, in GitHub (repo Settings → Environments → `terraform`): required reviewer = the repo owner, deployment branches = `main` only. The role is created once by hand with `terraform apply` from a laptop, like the plan role.
 
 ## Files
 

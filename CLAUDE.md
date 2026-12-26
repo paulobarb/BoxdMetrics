@@ -12,7 +12,7 @@ Upload a Letterboxd CSV export, get viewing stats. Portfolio project for junior 
 - **Backend:** FastAPI + Pandas (`src/backend`), runs on AWS Lambda via Mangum (`main.handler`). Rate limiting with slowapi (Redis locally, in-memory on Lambda).
 - **Frontend:** React 19 + Vite (`src/frontend`), deployed on Vercel. The `VITE_API_KEY` ships in the bundle, so treat it as public.
 - **Infra:** Terraform in `infra/terraform` (Lambda, ECR, IAM, CloudWatch, SNS, Budgets; S3 only for the Terraform state), region `eu-north-1`. `infra/terraform-legacy` is the old ECS Fargate version, for reference only. Don't change it.
-- **CI/CD:** `.github/workflows/backend.yml`: Ruff, Bandit, pip-audit and Gitleaks, then pytest, a Docker build (`Dockerfile.aws`) and Trivy, then a push to ECR and a Lambda update (on push to `main` only). `.github/workflows/terraform.yml`: fmt, validate, tflint and Trivy with no AWS access, then on PRs a `terraform plan` with the read-only `GitHub_Actions_Plan_Role`, posted as a PR comment. Its three `TF_VAR_*` GitHub secrets copy `terraform.tfvars`. AWS auth is OIDC only, with no access keys.
+- **CI/CD:** `.github/workflows/backend.yml`: Ruff, Bandit, pip-audit and Gitleaks, then pytest, a Docker build (`Dockerfile.aws`) and Trivy, then a push to ECR and a Lambda update (on push to `main` only). `.github/workflows/terraform.yml`: fmt, validate, tflint and Trivy with no AWS access, then on PRs a `terraform plan` with the read-only `GitHub_Actions_Plan_Role`, posted as a PR comment; on push to `main`, `terraform apply` with `GitHub_Actions_Apply_Role` after an approval in the `terraform` GitHub Environment. Its three `TF_VAR_*` GitHub secrets copy `terraform.tfvars`. AWS auth is OIDC only, with no access keys.
 - **Local monitoring:** Prometheus + Grafana via Docker Compose (`infra/monitoring`).
 
 ## Commands
@@ -42,7 +42,7 @@ cd infra/terraform && terraform fmt -check && terraform validate
 
 - **Git:** never commit or push to `main`.
 - **Verify before saying "done":** run the tests and the relevant linters, and show the result. If something can't be run, say so.
-- **Terraform:** never run `terraform apply` or `destroy`, or touch state. `plan` only, and only if I ask. The AWS budget is tight (free credits), so flag any change that adds cost.
+- **Terraform:** never run `terraform apply` or `destroy`, or touch state (CI applies on merge, after the user approves). `plan` only, and only if I ask. The AWS budget is tight (free credits), so flag any change that adds cost.
 - **Secrets:** never write real keys, tokens or ARNs with account IDs into files. `dev_secret_123` is a local-dev placeholder only. Secrets go in GitHub Secrets or `terraform.tfvars` (gitignored).
 - **Dependencies:** add runtime deps to `requirements.txt` **and** regenerate `requirements-lock.txt` (the Docker images install from the lock file).
 - **Docs:** when behaviour changes, update the matching README (root, `infra/terraform`, `infra/monitoring`) and the "Known gaps" list in `docs/SECURITY.md` in the same PR.

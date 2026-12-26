@@ -13,10 +13,13 @@ from core.security import limiter
 
 logger = logging.getLogger(__name__)
 
+show_docs = os.getenv("ENVIRONMENT") == "development"
+
 app = FastAPI(
     title="BoxdMetrics API",
-    docs_url=None if os.getenv("ENVIRONMENT") == "production" else "/docs",
-    redoc_url=None if os.getenv("ENVIRONMENT") == "production" else "/redoc"
+    docs_url="/docs" if show_docs else None,
+    redoc_url="/redoc" if show_docs else None,
+    openapi_url="/openapi.json" if show_docs else None,
 )
 
 # CORS configuration based on environment

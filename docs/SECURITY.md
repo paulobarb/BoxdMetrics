@@ -1,6 +1,6 @@
 # Security
 
-The app handles three CSV files from a Letterboxd export (`watched.csv`, `ratings.csv`, `diary.csv`). The API reads them in memory, returns the stats and discards them. Nothing is written to a database or a bucket. Error messages go to CloudWatch Logs, which keeps them for 7 days (`infra/terraform/main.tf`).
+The app handles three CSV files from a Letterboxd export (`watched.csv`, `ratings.csv`, `diary.csv`). The API reads them, returns the stats and discards them. Starlette moves an upload above 1 MB to a temporary file on disk (`/tmp` on Lambda), which it deletes when the request ends. Nothing is written to a database or a bucket. Error messages go to CloudWatch Logs, which keeps them for 7 days (`infra/terraform/main.tf`).
 
 ## Threat model
 
@@ -12,7 +12,7 @@ The app handles three CSV files from a Letterboxd export (`watched.csv`, `rating
 | Container escape | Lambda isolation, a least-privilege execution role, and Trivy for image CVEs | `infra/terraform/main.tf`, `.github/workflows/backend.yml` |
 | DDoS or billing attack | CORS limited to the Vercel origin (plus two localhost ports), [rate limiting](#rate-limiting), a budget alert and a kill switch | `infra/terraform/main.tf`, `cost.tf`, `kill_switch.tf` |
 | Malformed or oversized CSV | 2 MB limit per file, required columns checked (a missing column currently returns a generic 500, see [known gaps](#known-gaps)), values parsed with `errors="coerce"` | `src/backend/api/routes.py`, `src/backend/services/etl_letterboxd.py` |
-| IAM privilege escalation | The deploy role trusts only `main` and can only push to one ECR repo and update one Lambda. The PR plan role is read-only | `infra/terraform/oidc.tf` |
+| IAM privilege escalation | The deploy role trusts only `main` and can only push to one ECR repo and update one Lambda. The PR plan role is read-only. The apply role trusts only the `production` GitHub Environment, which needs a manual approval, and has no IAM write rights, so it can't escalate | `infra/terraform/oidc.tf` |
 
 ## API key (not a secret)
 
@@ -23,7 +23,7 @@ The key blocks requests from anyone who hasn't copied it from the app. It doesn'
 What limits abuse today:
 - The [rate limit](#rate-limiting) of 3 requests per minute per IP.
 - The 2 MB file size limit.
-- No data is stored. Each uploaded CSV is processed in memory and discarded.
+- No data is stored. Each uploaded CSV is discarded when the request ends, including the temporary file Starlette writes for uploads above 1 MB.
 
 To make the key a real secret, the frontend would need to call a server-side proxy (for example a Vercel function) that adds the key, so it never reaches the browser. That is deferred: behind a proxy every request would come from Vercel's IPs, so the per-IP rate limit would throttle all users together.
 
@@ -53,7 +53,7 @@ These are open, most of them found by a Semgrep scan:
 - The API docs are public in production. `src/backend/main.py` hides `/docs` and `/redoc` only when `ENVIRONMENT == "production"`, but Terraform only allows `dev` or `prod` (`infra/terraform/variables.tf`), so the Lambda runs with `prod` and the docs stay on.
 - A CSV with a missing column gets a generic 500 "Data processing failed." instead of a 400 that names the column. `validate_columns` in `services/etl_letterboxd.py` raises the 400, but `api/routes.py` calls the ETL inside `except Exception`, which turns it into a 500.
 - If `API_SECRET_KEY` is not set, `core/config.py` falls back to `dev_secret_123`. Terraform always sets the variable in production, but the 503 "API key not configured" check in `core/security.py` can never trigger.
-- Both Dockerfiles run as root; neither has a `USER` line.
+- The local Docker images run as root: neither `src/backend/Dockerfile` nor `Dockerfile.aws` has a `USER` line. On Lambda this doesn't apply, because AWS runs an image without `USER` as a least-privileged user.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.
 - The alarm notifies only on the transition into ALARM. If the kill-switch invocation is lost (dropped after the 6-hour async retry window, or failing), the alarm stays in ALARM and does not fire again. The email from that first transition is the warning. There is no dead-letter queue.

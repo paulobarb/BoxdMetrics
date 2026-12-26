@@ -125,6 +125,9 @@ The API stores no data: each CSV is processed in memory and discarded.
 | `aws_iam_role_policy.github_actions_policy` | Deployment permissions | ECR and Lambda only |
 | `aws_iam_role.github_readonly` | `terraform plan` on PRs (`GitHub_Actions_Plan_Role`) | Trust limited to `pull_request` events of this repo |
 | `aws_iam_role_policy_attachment.github_readonly_policy` | Plan permissions | AWS-managed `ReadOnlyAccess` |
+| `aws_iam_role.github_apply` | `terraform apply` after a merge to `main` (`GitHub_Actions_Apply_Role`) | Trust limited to jobs in the `production` GitHub Environment of this repo |
+| `aws_iam_role_policy_attachment.github_apply_read` | Apply reads (refresh) | AWS-managed `ReadOnlyAccess` |
+| `aws_iam_role_policy.github_apply_write` | Apply writes | Only the actions this config uses, on `boxdmetrics-*` names and the state file. No IAM writes, only `iam:PassRole` for the two Lambda roles |
 | `aws_iam_role.lambda_execution_role` | Lambda runtime | CloudWatch Logs only (`AWSLambdaBasicExecutionRole`) |
 
 ### Terraform state
@@ -347,7 +350,7 @@ The gaps in the application and the pipeline are listed in the [security doc](..
 
 ## CI checks
 
-`.github/workflows/terraform.yml` runs on every pull request to `main`. A `changes` job decides whether `infra/terraform/**` or the workflow file itself was touched, and the other two jobs run only if it was. A skipped job counts as passed, so the check can be required without blocking other PRs.
+`.github/workflows/terraform.yml` runs on every pull request to `main`. A `changes` job decides whether `infra/terraform/**` or the workflow file itself was touched, and the checks and plan jobs run only if it was. On a push to `main` that touches those files, `terraform-checks` runs again, then `terraform-apply`. A skipped job counts as passed, so the check can be required without blocking other PRs.
 
 ### Checks job
 
@@ -373,13 +376,30 @@ This job has no AWS credentials and no `id-token: write`.
 
 Exit code 2 (changes) passes. Only exit code 1 (an error) fails the job, after the comment with the error is posted.
 
+### Apply job
+
+`terraform-apply` runs only on a push to `main`, after `terraform-checks` passes. It uses the `production` GitHub Environment, so it waits until a reviewer approves it in the Actions tab. Then it:
+
+1. Logs in through OIDC as `GitHub_Actions_Apply_Role`. A job with `environment:` gets the OIDC subject `repo:paulobarb/BoxdMetrics:environment:production`, and that is the only subject the role trusts. The deploy and plan roles can't be used here, and this role can't be used outside the Environment.
+2. Runs `terraform plan -out=tfplan`, then `terraform apply tfplan`, in the same job, with the lock on. A saved plan holds the API key in plain text, so it is never uploaded as an artifact.
+3. Uses `concurrency: terraform-apply`, so two merges apply one after the other.
+
+The role reads everything (`ReadOnlyAccess`, same as the plan role) but writes only what this config manages: the state file, the ECR repo, the Lambdas, their log groups, the SNS topic, the alarm, the budget and the anomaly subscription, all by `boxdmetrics-*` name where AWS allows it. It has **no IAM write rights**, so it can't widen its own permissions or any other role's. Two consequences:
+
+- A PR that changes an IAM resource (any role or policy, this one included) fails at apply with `AccessDenied`. Apply those changes by hand from a laptop, like the first creation of this role.
+- A PR that adds a new resource type fails the same way until its actions are added to `github_apply_write`, by hand, in the same PR.
+
+The apply job plans again on `main`, so if AWS or `main` changed after the PR comment, the plan it applies can differ. Read the plan in the job log; the approval comes before it, so if the log shows something unexpected, revert on `main`.
+
+The Environment is set up once, in GitHub (repo Settings → Environments → `production`): required reviewer = the repo owner, deployment branches = `main` only. The role is created once by hand with `terraform apply` from a laptop, like the plan role.
+
 ## Files
 
 | File | Purpose | Main resources |
 |------|---------|----------------|
 | `main.tf` | Core infrastructure | Lambda, ECR, state bucket, IAM roles |
 | `cost.tf` | Cost alerts | Budget, Cost Anomaly subscription |
-| `oidc.tf` | GitHub Actions trust | OIDC provider lookup, deploy role and policy, read-only plan role |
+| `oidc.tf` | GitHub Actions trust | OIDC provider lookup, deploy role and policy, read-only plan role, apply role |
 | `providers.tf` | AWS configuration | eu-north-1, provider versions |
 | `.tflint.hcl` | tflint config | `terraform` (recommended preset) and `aws` 0.50.0 plugins |
 | `.trivyignore` | Accepted Trivy findings | `AWS-0031`, `AWS-0095` and `AWS-0132`, each with its reason (see Known gaps) |

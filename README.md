@@ -16,12 +16,12 @@ Upload your Letterboxd export and get a few stats about your viewing: films watc
 2. Unzip it.
 3. Open [boxd-metrics.vercel.app](https://boxd-metrics.vercel.app) and add `watched.csv`, `ratings.csv` and `diary.csv` from the folder. The other files aren't used.
 
-The first request after a quiet period can take about 10 seconds while the server starts (a Lambda cold start). The API reads your files in memory and never stores them ([security](docs/SECURITY.md)).
+The first request after a quiet period can take about 10 seconds while the server starts (a Lambda cold start). The API never stores your files: they are deleted when the request ends ([security](docs/SECURITY.md)).
 
 ## What this project shows
 
 - **Serverless on AWS, all in Terraform.** Lambda behind a Function URL, ECR, IAM, CloudWatch, SNS and a budget, defined in [`infra/terraform/`](infra/terraform/). The app was destroyed and rebuilt from code in about 1 min 21 s of machine time ([rebuild steps](infra/terraform/README.md#rebuild-from-scratch)).
-- **No AWS keys in CI.** GitHub Actions logs in through OIDC. The deploy role trusts only `main`, and a separate read-only role runs `terraform plan` on pull requests and posts it as a PR comment ([`oidc.tf`](infra/terraform/oidc.tf), [`terraform.yml`](.github/workflows/terraform.yml)).
+- **No AWS keys in CI.** GitHub Actions logs in through OIDC. The deploy role trusts only `main`, and a separate read-only role runs `terraform plan` on pull requests and posts it as a PR comment. After the merge, `terraform apply` waits for a manual approval in a GitHub Environment ([`oidc.tf`](infra/terraform/oidc.tf), [`terraform.yml`](.github/workflows/terraform.yml)).
 - **Checks on what actually ships.** Gitleaks, Ruff, Bandit, pip-audit on the lock file the image installs from, and a Trivy scan of the built image, before every deploy ([`backend.yml`](.github/workflows/backend.yml)). Third-party actions are pinned by commit SHA.
 - **A kill switch for runaway cost.** Budget alerts only send email, so on top of a $10 monthly budget there is a kill switch: more than 300 invocations in 5 minutes sets the API's concurrency to 0 ([`kill_switch.tf`](infra/terraform/kill_switch.tf)). Estimated cost is about $0.55/month, down from $20+ on the earlier ECS Fargate version.
 - **Weak spots written down.** The API key ships in the browser bundle and is treated as public, and the other open issues are listed in [known gaps](docs/SECURITY.md#known-gaps).

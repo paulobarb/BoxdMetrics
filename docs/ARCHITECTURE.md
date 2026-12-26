@@ -22,8 +22,8 @@ Three GitHub Actions workflows, all with third-party actions pinned by commit SH
 | Workflow | Runs on | Steps | AWS access |
 |----------|---------|-------|------------|
 | `backend.yml` | PRs and pushes to `main` that touch `src/backend/` | Ruff, Bandit, pip-audit, Gitleaks, then pytest, a Docker build and a Trivy image scan. On push to `main` only: push to ECR and update the Lambda | Push to `main` only, through the OIDC deploy role |
-| `terraform.yml` | PRs that touch `infra/terraform/` | fmt, validate, tflint, Trivy config scan, Ruff and Bandit on the kill-switch Lambda. Then `terraform plan`, posted as a PR comment with the account ID masked | Read-only OIDC role, PRs only |
-| `frontend.yml` | PRs that touch `src/frontend/` | `npm ci`, ESLint, Vite build | None |
+| `terraform.yml` | PRs and pushes to `main` that touch `infra/terraform/` | fmt, validate, tflint, Trivy config scan, Ruff and Bandit on the kill-switch Lambda. On PRs: `terraform plan`, posted as a PR comment with the account ID masked. On push to `main`: `terraform apply`, after a manual approval | Read-only OIDC role on PRs; apply role on `main`, only inside the `production` Environment |
+| `frontend.yml` | PRs and pushes to `main` that touch `src/frontend/` | `npm ci`, ESLint, Vite build | None |
 
 Each workflow starts with a `changes` job, and the other jobs run only if their files changed (an `if:` gate). A workflow-level `paths:` filter would leave required checks pending forever on PRs that don't touch those files. With the gate, the jobs are skipped, and a skipped job counts as passed.
 
@@ -69,6 +69,7 @@ The monthly budget and the daily cost anomaly check send email only. Locally, Pr
 | Container image instead of a ZIP | Portability, and dependencies such as pandas are easier to manage | A bigger artifact to build, scan and store in ECR |
 | OIDC instead of access keys | No long-lived AWS credentials in GitHub. The deploy role only trusts `main` | The trust policy has to be kept in step with the branch rules |
 | A separate read-only role for PR plans | Widening the deploy role to PRs would give every PR deploy rights | `ReadOnlyAccess` is broader than needed and can read the state ([known gaps](SECURITY.md#known-gaps)) |
+| Apply on merge behind a GitHub Environment approval | Infra changes go through the same PR → merge path as code, and nothing changes in AWS until a person approves | The apply role has no IAM write rights, so IAM changes and new resource types are applied by hand first. The plan is re-run at apply time and can differ from the PR comment |
 | A kill switch with reserved concurrency 0 | AWS Budgets only send alerts and never stop spending | It needs a manual reopen, and a flood can delay it at the current quota |
 | Audit the lock file, not `requirements.txt` | The image installs from `requirements-lock.txt`, so that is what ships | The lock file has to be regenerated whenever a dependency changes |
 | Terraform ignores `image_uri` after creation | CI deploys a SHA tag, and Terraform would otherwise roll it back to `:latest` | Terraform no longer shows which image is live |

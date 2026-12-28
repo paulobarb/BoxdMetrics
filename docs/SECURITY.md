@@ -51,7 +51,6 @@ All third-party actions are pinned by commit SHA. AWS access from CI is OIDC onl
 
 These are open, most of them found by a Semgrep scan:
 - A CSV with a missing column gets a generic 500 "Data processing failed." instead of a 400 that names the column. `validate_columns` in `services/etl_letterboxd.py` raises the 400, but `api/routes.py` calls the ETL inside `except Exception`, which turns it into a 500.
-- If `API_SECRET_KEY` is not set, `core/config.py` falls back to `dev_secret_123`. Terraform always sets the variable in production, but the 503 "API key not configured" check in `core/security.py` can never trigger.
 - The local Docker images run as root: neither `src/backend/Dockerfile` nor `Dockerfile.aws` has a `USER` line. On Lambda this doesn't apply, because AWS runs an image without `USER` as a least-privileged user.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.

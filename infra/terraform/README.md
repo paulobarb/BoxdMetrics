@@ -91,7 +91,7 @@ The API gets hours or days between requests, so paying per millisecond of Lambda
 
 ### Logs
 
-The API stores no data: each CSV is processed in memory and discarded.
+The API stores no data: each CSV is discarded when the request ends (see [Security](../../docs/SECURITY.md)).
 
 | Resource | Purpose | Configuration |
 |----------|---------|---------------|

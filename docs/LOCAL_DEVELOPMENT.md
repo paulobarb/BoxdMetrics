@@ -35,7 +35,7 @@ docker compose down
 
 ## Configuration
 
-The stack needs no setup: `docker-compose.yaml` sets `API_SECRET_KEY` and `VITE_API_KEY` to the local placeholder `dev_secret_123`, and Redis for the rate limiter. To run the frontend outside Docker, copy `src/frontend/.env.local.example` to `.env.local`. `VITE_API_KEY` ends up in the browser bundle, so it is never a secret (see [API key](SECURITY.md#api-key-not-a-secret)).
+The stack needs no setup: `docker-compose.yaml` sets `API_SECRET_KEY` and `VITE_API_KEY` to the local placeholder `dev_secret_123`, and Redis for the rate limiter. The API has no default key: if you run the backend outside Docker, set `API_SECRET_KEY` yourself, or every upload returns 503, and set `REDIS_URL=memory://` unless Redis runs on `localhost:6379`. To run the frontend outside Docker, copy `src/frontend/.env.local.example` to `.env.local`. `VITE_API_KEY` ends up in the browser bundle, so it is never a secret (see [API key](SECURITY.md#api-key-not-a-secret)).
 
 ## Tests and checks
 

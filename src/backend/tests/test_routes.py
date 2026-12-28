@@ -1,10 +1,14 @@
 import os
 import io
 import base64
+import importlib
 from types import SimpleNamespace
+
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app, handler
+from core import config, security
 
 # Create a fake browser to hit the API
 client = TestClient(app)
@@ -111,6 +115,22 @@ def test_upload_non_ascii_api_key():
     headers = {"X-API-Key": "chavé".encode("utf-8")}
     response = client.post("/api/upload/", headers=headers)
     assert response.status_code == 401
+
+def test_api_key_has_no_default(monkeypatch):
+    # config.py reads the variable at import time, so reload it without the variable
+    with monkeypatch.context() as m:
+        m.delenv("API_SECRET_KEY")
+        importlib.reload(config)
+        api_key = config.API_KEY
+    importlib.reload(config)
+    assert api_key is None
+
+@pytest.mark.parametrize("unset_key", [None, ""])
+def test_upload_rejected_when_api_key_not_configured(monkeypatch, unset_key):
+    monkeypatch.setattr(security, "API_KEY", unset_key)
+    response = client.post("/api/upload/", headers={"X-API-Key": "dev_secret_123"})
+    assert response.status_code == 503
+    assert response.json()["detail"] == "API key not configured"
 
 # --- VALIDATION TESTS ---
 

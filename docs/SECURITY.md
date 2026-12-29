@@ -11,7 +11,7 @@ The app handles three CSV files from a Letterboxd export (`watched.csv`, `rating
 | Dependency supply chain | pip-audit on the lock file the image installs from, GitHub Actions pinned by SHA | `.github/workflows/backend.yml`, `src/backend/requirements-lock.txt` |
 | Container escape | Lambda isolation, a least-privilege execution role, and Trivy for image CVEs | `infra/terraform/main.tf`, `.github/workflows/backend.yml` |
 | DDoS or billing attack | CORS limited to the Vercel origin (plus two localhost ports), [rate limiting](#rate-limiting), a budget alert and a kill switch | `infra/terraform/main.tf`, `cost.tf`, `kill_switch.tf` |
-| Malformed or oversized CSV | 2 MB limit per file, required columns checked (a missing column currently returns a generic 500, see [known gaps](#known-gaps)), values parsed with `errors="coerce"` | `src/backend/api/routes.py`, `src/backend/services/etl_letterboxd.py` |
+| Malformed or oversized CSV | 2 MB limit per file, required columns checked (a missing column returns a 400 that names the file and the column), values parsed with `errors="coerce"` | `src/backend/api/routes.py`, `src/backend/services/etl_letterboxd.py` |
 | IAM privilege escalation | The deploy role trusts only `main` and can only push to one ECR repo and update one Lambda. The PR plan role is read-only. The apply role trusts only the `terraform` GitHub Environment, which needs a manual approval, and has no IAM write rights, so it can't escalate | `infra/terraform/oidc.tf` |
 
 ## API key (not a secret)
@@ -50,7 +50,6 @@ All third-party actions are pinned by commit SHA. AWS access from CI is OIDC onl
 ## Known gaps
 
 These are open, most of them found by a Semgrep scan:
-- A CSV with a missing column gets a generic 500 "Data processing failed." instead of a 400 that names the column. `validate_columns` in `services/etl_letterboxd.py` raises the 400, but `api/routes.py` calls the ETL inside `except Exception`, which turns it into a 500.
 - The local Docker images run as root: neither `src/backend/Dockerfile` nor `Dockerfile.aws` has a `USER` line. On Lambda this doesn't apply, because AWS runs an image without `USER` as a least-privileged user.
 - The local Redis connection uses `redis://`, without TLS. It only runs inside Docker Compose.
 - Any push to `main` that changes `src/backend/**` or the workflow deploys, with no approval step. Moving the deploy to a GitHub Environment with required reviewers is planned.

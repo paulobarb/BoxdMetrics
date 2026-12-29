@@ -104,7 +104,8 @@ function App() {
     return null;
   };
 
-  const getErrorMessage = (status) => {
+  const getErrorMessage = (status, detail) => {
+    if (status === 400 && typeof detail === "string") return detail;
     const messages = {
       400: "One of the files isn't in the format Letterboxd exports. Use the original CSV files.",
       401: "The upload was refused. Refresh the page and try again.",
@@ -139,7 +140,8 @@ function App() {
     setError("");
 
     const formData = new FormData();
-    for (const file of list) formData.append("files", file);
+    // The API matches exact lowercase names, but addFiles accepts any case
+    for (const file of list) formData.append("files", file, file.name.toLowerCase());
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 30000);
@@ -155,7 +157,8 @@ function App() {
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        setError(getErrorMessage(response.status));
+        const body = await response.json().catch(() => null);
+        setError(getErrorMessage(response.status, body?.detail));
         return;
       }
 

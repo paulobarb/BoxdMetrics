@@ -156,3 +156,32 @@ def test_upload_file_too_large():
     # Should catch this and throw a 400
     assert response.status_code == 400
     assert "Maximum allowed is 2MB" in response.json()["detail"]
+
+VALID_CSVS = {
+    "watched.csv": b"Year\n1999",
+    "ratings.csv": b"Rating\n4.5",
+    "diary.csv": b"Watched Date\n2024-05-30",
+}
+
+def _upload(csvs):
+    files = [("files", (name, content, "text/csv")) for name, content in csvs.items()]
+    return client.post("/api/upload/", headers={"X-API-Key": API_KEY}, files=files)
+
+@pytest.mark.parametrize("filename, column", [
+    ("watched.csv", "Year"),
+    ("ratings.csv", "Rating"),
+    ("diary.csv", "Watched Date"),
+])
+def test_upload_missing_column_names_file_and_column(filename, column):
+    response = _upload({**VALID_CSVS, filename: b"Name\nHeat"})
+    assert response.status_code == 400
+    assert response.json()["detail"] == f"Invalid format in {filename}. Missing columns: {column}"
+
+def test_upload_unexpected_error_stays_generic(monkeypatch):
+    def crash(df):
+        raise RuntimeError("internal detail")
+
+    monkeypatch.setattr("services.etl_letterboxd.process_watched", crash)
+    response = _upload(VALID_CSVS)
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Data processing failed."

@@ -67,6 +67,8 @@ def upload_files(
                 "oldestYear": oldestYear,
             "newestYear": newestYear
             }
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Processing error: {e}")
             raise HTTPException(status_code=500, detail="Data processing failed.")

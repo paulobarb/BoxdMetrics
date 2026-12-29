@@ -6,7 +6,7 @@ def validate_columns(df, required_columns, filename):
     if missing_cols:
         raise HTTPException(
             status_code=400, 
-            detail=f"Invalid format in {filename}. Missing columns: {missing_cols}"
+            detail=f"Invalid format in {filename}. Missing columns: {', '.join(missing_cols)}"
         )
 
 def process_watched(df):
